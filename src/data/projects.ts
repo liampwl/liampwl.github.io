@@ -38,7 +38,7 @@ export const projects: ProjectEntry[] = [
   },
   {
     title: 'Bridging the Divide',
-    description: 'Signature Work thesis analyzing 2,300+ USAID policy and program documents with BERTopic topic modeling to compare global health and development priorities across the Trump and Biden administrations. Found disease-specific bilateral programming dominant under Trump, with multilateral engagement and reproductive health expanding under Biden.',
+    description: 'Signature Work thesis analyzing 2,300+ USAID policy and program documents with BERTopic topic modeling to compare global health and development priorities across the Trump and Biden administrations.',
     tags: ['Python', 'NLP', 'BERTopic', 'Policy Analysis'],
     date: 'Feb 2024 — Mar 2025',
     association: 'Duke Kunshan University',
