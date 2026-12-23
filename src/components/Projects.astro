@@ -1,5 +1,7 @@
 ---
+import { Image } from 'astro:assets';
 import { projects } from '../data/projects';
+import thesisPoster from '../assets/thesis-poster.jpg';
 ---
 
 <section class="projects" id="projects">
@@ -7,8 +9,9 @@ import { projects } from '../data/projects';
     <h2 class="section-title">Research &amp; Projects</h2>
 
     <div class="projects-grid">
-      {projects.map((project) => (
-        <article class="project">
+      {projects.map((project, i) => (
+        <article class:list={['project', { wide: i > 1 }]}>
+          <div>
           <h3 class="project-title">
             {project.page ? (
               <a href={project.page}>{project.title}</a>
@@ -46,6 +49,10 @@ import { projects } from '../data/projects';
                 ))}
             </p>
           )}
+          </div>
+          {project.title === 'Bridging the Divide' && (
+            <Image src={thesisPoster} alt="Liam Powell in a navy suit beside the thesis poster, “Bridging the Divide”" widths={[400, 800]} sizes="(min-width: 700px) 370px, 100vw" format="webp" quality={82} loading="lazy" />
+          )}
         </article>
       ))}
     </div>
@@ -62,6 +69,30 @@ import { projects } from '../data/projects';
     .projects-grid {
       grid-template-columns: repeat(2, 1fr);
     }
+  }
+
+  /* The first two sit side by side; the rest take a full row */
+  .wide {
+    display: grid;
+    gap: 1.25rem 3rem;
+  }
+
+  @media (min-width: 700px) {
+    .wide {
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      align-items: center;
+    }
+
+    .wide:not(:has(img)) > div {
+      grid-column: 1 / -1;
+      max-width: 72ch;
+    }
+  }
+
+  .project :global(img) {
+    width: 100%;
+    border-radius: 10px;
   }
 
   .project-title {

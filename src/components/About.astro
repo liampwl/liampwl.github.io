@@ -1,4 +1,12 @@
 ---
+import { Image } from 'astro:assets';
+import vietnam from '../assets/vietnam.jpg';
+import china from '../assets/china.jpg';
+
+const photos = [
+  { src: china, caption: 'China', alt: 'Liam Powell on an old city wall at sunset, with a river and skyline behind' },
+  { src: vietnam, caption: 'Vietnam', alt: 'Liam Powell grinning with one arm up, in front of a steep limestone peak' },
+];
 ---
 
 <section class="about" id="about">
@@ -17,6 +25,15 @@
           I'm most interested in roles that bridge research, implementation, and donor strategy,
           whether that's with an implementing partner, in public service, or building something new.
         </p>
+      </div>
+
+      <div class="about-photos">
+        {photos.map((photo) => (
+          <figure>
+            <Image src={photo.src} alt={photo.alt} widths={[400, 800]} sizes="(min-width: 900px) 380px, 50vw" format="webp" quality={82} loading="lazy" />
+            <figcaption>{photo.caption}</figcaption>
+          </figure>
+        ))}
       </div>
 
       <div class="about-facts">
@@ -71,6 +88,30 @@
   .about-content strong {
     color: var(--color-text-primary);
     font-weight: 600;
+  }
+
+  .about-photos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-top: 2rem;
+  }
+
+  @media (min-width: 700px) {
+    .about-photos {
+      gap: 1rem 3rem;
+    }
+  }
+
+  .about-photos :global(img) {
+    width: 100%;
+    border-radius: 10px;
+  }
+
+  .about-photos figcaption {
+    font-size: var(--text-micro);
+    color: var(--color-text-tertiary);
+    margin-top: 0.4rem;
   }
 
   .about-facts {
