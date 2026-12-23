@@ -137,6 +137,34 @@ export class RallyAudio {
     src.stop(t + 0.4);
   }
 
+  // A dip in the engine note as the next gear goes in
+  shift() {
+    if (!this.enabled || !this.ctx || !this.engineGain) return;
+    const t = this.ctx.currentTime, g = this.engineGain.gain;
+    g.setTargetAtTime(0.01, t, 0.012);
+    g.setTargetAtTime(0.11, t + 0.07, 0.03);
+  }
+
+  // Bodywork: a thump with something metallic on top
+  crunch(strength: number) {
+    if (!this.enabled || !this.ctx || !this.noise) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    for (const [freq, len] of [[1900, 0.16], [3400, 0.1], [760, 0.24]]) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = freq * (0.9 + Math.random() * 0.2);
+      f.Q.value = 9;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.5 * strength, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + len);
+      src.connect(f).connect(g).connect(this.master!);
+      src.start(t, Math.random() * 0.5);
+      src.stop(t + len + 0.05);
+    }
+  }
+
   say(text: string) {
     if (!this.enabled || !('speechSynthesis' in window)) return;
     const u = new SpeechSynthesisUtterance(text);

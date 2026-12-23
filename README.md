@@ -27,7 +27,7 @@ src/
 ├── data/           # TypeScript data files for experience, projects, and socials
 ├── layouts/        # Base HTML layout
 ├── pages/          # Route entry points (index, rally, 404)
-├── scripts/        # Rally mode: the Set Up turntable and the drivable stage (three.js)
+├── scripts/        # Rally mode: the Set Up turntable, the drivable stages and the championship (three.js)
 └── styles/         # Global CSS and theme tokens
 public/             # Static assets (favicon, resume, CNAME)
 ```

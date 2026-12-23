@@ -6,7 +6,6 @@ import {
   BackSide,
   BufferAttribute,
   BufferGeometry,
-  CanvasTexture,
   Color,
   CylinderGeometry,
   DodecahedronGeometry,
@@ -23,25 +22,28 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
-  NearestFilter,
   NormalBlending,
+  FrontSide,
+  type Material,
   Object3D,
   PlaneGeometry,
   Points,
+  PointsMaterial,
   RepeatWrapping,
   Scene,
   ShaderMaterial,
   SphereGeometry,
   Sprite,
+  Vector3,
   SpriteMaterial,
-  SRGBColorSpace,
   BoxGeometry,
-  type Texture,
 } from 'three';
+import { canvas, shade, speckle, tex } from './paint';
+import { buildScenery, type Town } from './scenery';
 import { rng, STEP, type Track } from './track';
 
-type TreeKind = 'pine' | 'hardwood' | 'autumn' | 'blossom' | 'palm' | 'bamboo' | 'willow';
-type GroundKind = 'grass' | 'needles' | 'paddy' | 'lawn' | 'leaves';
+type TreeKind = 'pine' | 'snowpine' | 'hardwood' | 'autumn' | 'blossom' | 'palm' | 'bamboo' | 'willow';
+type GroundKind = 'grass' | 'needles' | 'paddy' | 'lawn' | 'leaves' | 'snow';
 
 interface Theme {
   sky: [string, string];
@@ -52,7 +54,9 @@ interface Theme {
   relief: number;
   trees: [TreeKind, number][];
   density: number;
-  ridge: { color: string; height: number; landmark?: 'obelisk' | 'pagoda' };
+  ridge: { color: string; height: number; landmark?: 'obelisk' | 'pagoda' | 'towers' | 'star' };
+  town: Town;
+  night?: boolean;
   water?: 'paddies' | 'canal';
   verge: string;
   centerLine: 'yellow' | 'white' | null;
@@ -60,87 +64,74 @@ interface Theme {
 
 export const THEMES: Record<string, Theme> = {
   pines: {
+    town: 'piedmont',
     sky: ['#97abb8', '#d6dcd9'], fog: '#c6cfcd', hemi: ['#dfe6e6', '#5b5440'],
     ground: 'needles', tint: '#86915c', relief: 4,
     trees: [['pine', 0.75], ['hardwood', 0.25]], density: 1.05,
     ridge: { color: '#8a9ca2', height: 20 }, verge: '#8e6a4b', centerLine: null,
   },
   paddies: {
+    town: 'hanoi',
     sky: ['#8c9ca4', '#c2cacb'], fog: '#b3bebf', hemi: ['#d2dadb', '#4d5a3c'],
     ground: 'paddy', tint: '#86a95c', relief: 0,
     trees: [['palm', 0.35], ['bamboo', 0.45], ['hardwood', 0.2]], density: 0.32,
-    ridge: { color: '#97a6a9', height: 12 }, water: 'paddies', verge: '#7b8d55', centerLine: 'white',
+    ridge: { color: '#97a6a9', height: 12, landmark: 'towers' }, water: 'paddies', verge: '#7b8d55', centerLine: 'white',
   },
   hardwoods: {
+    town: 'durham',
     sky: ['#5c93c6', '#cfe1ec'], fog: '#cfdde6', hemi: ['#e6f0f5', '#4f6236'],
     ground: 'grass', tint: '#729b48', relief: 3,
     trees: [['hardwood', 0.7], ['pine', 0.3]], density: 1.1,
     ridge: { color: '#8fa8b8', height: 15 }, verge: '#8a8a6a', centerLine: 'yellow',
   },
   blossoms: {
+    town: 'capital',
     sky: ['#689fcf', '#dae7ef'], fog: '#d8e4ea', hemi: ['#eef3f6', '#56693d'],
     ground: 'lawn', tint: '#7aa44f', relief: 1.5,
     trees: [['blossom', 0.55], ['hardwood', 0.45]], density: 0.8,
     ridge: { color: '#a1b3bf', height: 8, landmark: 'obelisk' }, verge: '#9a9784', centerLine: 'yellow',
   },
   autumn: {
+    town: 'ridge',
     sky: ['#76a2c9', '#e1e5df'], fog: '#d0d9de', hemi: ['#eef0ea', '#6a5634'],
     ground: 'leaves', tint: '#93814a', relief: 12,
     trees: [['autumn', 0.72], ['pine', 0.28]], density: 1.25,
-    ridge: { color: '#6c8cad', height: 48 }, verge: '#7d6a4c', centerLine: null,
+    ridge: { color: '#6c8cad', height: 48, landmark: 'star' }, verge: '#7d6a4c', centerLine: null,
   },
   canals: {
+    town: 'jiangnan',
     sky: ['#a0adb2', '#d1d6d4'], fog: '#c1c8c7', hemi: ['#dde3e3', '#4d5c42'],
     ground: 'grass', tint: '#6f915a', relief: 0.5,
     trees: [['willow', 0.6], ['hardwood', 0.4]], density: 0.7,
     ridge: { color: '#a7b1b4', height: 9, landmark: 'pagoda' }, water: 'canal', verge: '#8c8f7c', centerLine: 'white',
   },
+  campus: {
+    town: 'campus',
+    sky: ['#6d9fcb', '#dfe7e6'], fog: '#d5dfe2', hemi: ['#eef1ee', '#5e5f38'],
+    ground: 'leaves', tint: '#9aa25a', relief: 5,
+    trees: [['autumn', 0.35], ['hardwood', 0.45], ['pine', 0.2]], density: 0.95,
+    ridge: { color: '#8fa3ae', height: 15 }, verge: '#94835f', centerLine: null,
+  },
+  winter: {
+    town: 'winter', night: true,
+    sky: ['#050a18', '#16243c'], fog: '#0e1828', hemi: ['#5b7598', '#26344a'],
+    ground: 'snow', tint: '#ffffff', relief: 9,
+    trees: [['snowpine', 0.85], ['pine', 0.15]], density: 1.35,
+    ridge: { color: '#22344f', height: 44 }, verge: '#cfdbe4', centerLine: null,
+  },
 };
 
-export const WEATHER: Record<string, { light: number; near: number; far: number; rain?: number }> = {
+export const WEATHER: Record<string, { light: number; near: number; far: number; rain?: number; snow?: number }> = {
   Bright: { light: 1.15, near: 90, far: 330 },
   Dry: { light: 1.0, near: 80, far: 300 },
   Cloudy: { light: 0.62, near: 60, far: 240 },
   Drizzle: { light: 0.55, near: 45, far: 205, rain: 260 },
   Rain: { light: 0.45, near: 32, far: 170, rain: 720 },
+  Snow: { light: 0.12, near: 30, far: 190, snow: 900 },
   Storm: { light: 0.35, near: 28, far: 150, rain: 900 },
 };
 
-/* ---------- tiny canvas textures ---------- */
-
-function canvas(w: number, h: number) {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return [c, c.getContext('2d')!] as const;
-}
-
-function tex(c: HTMLCanvasElement, repeat = true): Texture {
-  const t = new CanvasTexture(c);
-  t.magFilter = NearestFilter;
-  t.minFilter = NearestFilter;
-  t.generateMipmaps = false;
-  t.colorSpace = SRGBColorSpace;
-  if (repeat) t.wrapS = t.wrapT = RepeatWrapping;
-  return t;
-}
-
-function shade(hex: string, k: number) {
-  const c = new Color(hex);
-  c.r = Math.min(1, c.r * k);
-  c.g = Math.min(1, c.g * k);
-  c.b = Math.min(1, c.b * k);
-  return `#${c.getHexString()}`;
-}
-
-function speckle(g: CanvasRenderingContext2D, w: number, h: number, base: string, r: () => number, spread: number, n: number) {
-  g.fillStyle = base;
-  g.fillRect(0, 0, w, h);
-  for (let i = 0; i < n; i++) {
-    g.fillStyle = shade(base, 1 + (r() - 0.5) * spread);
-    g.fillRect(Math.floor(r() * w), Math.floor(r() * h), 1, 1);
-  }
-}
+/* ---------- surfaces ---------- */
 
 function roadTexture(surface: string, wet: boolean, line: Theme['centerLine'], r: () => number) {
   const [c, g] = canvas(64, 64);
@@ -162,6 +153,15 @@ function roadTexture(surface: string, wet: boolean, line: Theme['centerLine'], r
     } else if (line === 'white') {
       g.fillStyle = '#dcdcd4';
       g.fillRect(31, 0, 2, 30);
+    }
+  } else if (surface === 'snow') {
+    speckle(g, 64, 64, '#d3dfe8', r, 0.16, 1800);
+    // Ice showing through where everyone else has been
+    for (const x0 of [12, 42]) {
+      for (let i = 0; i < 420; i++) {
+        g.fillStyle = ['#a9bfd0', '#b9ccd9', '#98b1c4'][Math.floor(r() * 3)];
+        g.fillRect(x0 + Math.floor(r() * 10), Math.floor(r() * 64), 1, 1 + Math.floor(r() * 4));
+      }
     }
   } else {
     const base = surface === 'clay' ? '#a65e3f' : '#8f7f66';
@@ -187,8 +187,8 @@ function roadTexture(surface: string, wet: boolean, line: Theme['centerLine'], r
 
 function groundTexture(kind: GroundKind, r: () => number) {
   const [c, g] = canvas(32, 32);
-  const base = { grass: '#8aa060', needles: '#8b8458', paddy: '#8fae5c', lawn: '#8bab5c', leaves: '#a2804a' }[kind];
-  speckle(g, 32, 32, base, r, 0.45, 520);
+  const base = { grass: '#8aa060', needles: '#8b8458', paddy: '#8fae5c', lawn: '#8bab5c', leaves: '#a2804a', snow: '#dbe5ec' }[kind];
+  speckle(g, 32, 32, base, r, kind === 'snow' ? 0.12 : 0.45, 520);
   if (kind === 'needles' || kind === 'leaves') {
     const pal = kind === 'leaves' ? ['#c4652f', '#d9a03a', '#8f3d23', '#6f7a3f'] : ['#6b5a37', '#5e6a3a', '#9c8a5a'];
     for (let i = 0; i < 90; i++) {
@@ -245,6 +245,18 @@ function treeSprite(kind: TreeKind, r: () => number) {
         for (let yy = 0; yy < 9; yy++) {
           const w = Math.round((half * (yy + 2)) / 10) * 2;
           g.fillStyle = pal[Math.min(3, Math.floor((yy / 9) * 4))];
+          g.fillRect(16 - w / 2 + Math.round((r() - 0.5) * 2), y + yy, w, 1);
+        }
+      }
+      break;
+    }
+    case 'snowpine': {
+      trunk(g, 16, 44, 64, 3, '#3d3028');
+      for (let layer = 0; layer < 6; layer++) {
+        const y = 3 + layer * 8, half = 3 + layer * 2.2;
+        for (let yy = 0; yy < 10; yy++) {
+          const w = Math.round((half * (yy + 2)) / 11) * 2;
+          g.fillStyle = yy < 5 ? (r() < 0.25 ? '#c3d3df' : '#e6eef3') : yy < 7 ? '#8fa8b4' : '#2b4038';
           g.fillRect(16 - w / 2 + Math.round((r() - 0.5) * 2), y + yy, w, 1);
         }
       }
@@ -310,25 +322,64 @@ function treeSprite(kind: TreeKind, r: () => number) {
   return t;
 }
 
+// Two crossed 1x2 quads standing on y=0. Each is there twice, once per side:
+// a double-sided material would flip the normal and turn the back face black.
+// Normals point up so a tree is lit the same whichever way it faces.
 function crossedQuad() {
-  // Two crossed 1x2 quads standing on y=0, normals pointing up so every
-  // tree is lit the same regardless of which way it faces
-  const a = new PlaneGeometry(1, 2);
-  a.translate(0, 1, 0);
-  const b = a.clone();
-  b.rotateY(Math.PI / 2);
-  const pos = new Float32Array([...a.attributes.position.array, ...b.attributes.position.array]);
-  const uv = new Float32Array([...a.attributes.uv.array, ...b.attributes.uv.array]);
-  const idxA = Array.from(a.index!.array);
-  const idx = [...idxA, ...idxA.map((i) => i + 4)];
+  const pos: number[] = [], uv: number[] = [], normal: number[] = [], idx: number[] = [];
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2, cx = Math.cos(a) * 0.5, cz = -Math.sin(a) * 0.5;
+    const v = (k * 4);
+    pos.push(-cx, 0, -cz, cx, 0, cz, cx, 2, cz, -cx, 2, -cz);
+    uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+    for (let n = 0; n < 4; n++) normal.push(0, 1, 0);
+    idx.push(v, v + 1, v + 2, v, v + 2, v + 3);
+  }
   const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(pos, 3));
-  g.setAttribute('uv', new BufferAttribute(uv, 2));
-  const normals = new Float32Array(pos.length);
-  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
-  g.setAttribute('normal', new BufferAttribute(normals, 3));
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  g.setAttribute('normal', new Float32BufferAttribute(normal, 3));
   g.setIndex(idx);
   return g;
+}
+
+/* ---------- headlights ---------- */
+
+// Two beams worked out per pixel from distance and angle alone. Real spot
+// lights would leave the trees black, because their normals point at the sky.
+export interface Headlights {
+  pos: { value: Vector3[] };
+  dir: { value: Vector3 };
+  power: { value: number[] };
+}
+
+function litByHeadlights(m: Material, h: Headlights) {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.hlPos = h.pos;
+    shader.uniforms.hlDir = h.dir;
+    shader.uniforms.hlPower = h.power;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHl;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 hlW = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          hlW = instanceMatrix * hlW;
+        #endif
+        vHl = (modelMatrix * hlW).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vHl; uniform vec3 hlPos[2]; uniform vec3 hlDir; uniform float hlPower[2];
+        float hlBeam(int i) {
+          vec3 d = vHl - hlPos[i];
+          float dist = length(d);
+          float c = dot(d / max(dist, 0.01), hlDir);
+          float cone = smoothstep(0.80, 0.985, c) + 0.35 * smoothstep(0.55, 0.9, c);
+          return hlPower[i] * cone * smoothstep(0.4, 3.0, dist) / (1.0 + dist * dist * 0.0016);
+        }`)
+      .replace('#include <opaque_fragment>', `outgoingLight += diffuseColor.rgb * vec3(1.0, 0.94, 0.8) * (hlBeam(0) + hlBeam(1));
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'headlights';
 }
 
 /* ---------- value noise ---------- */
@@ -410,6 +461,11 @@ export interface World {
   ridge: Mesh;
   rain: LineSegments | null;
   rainSpeed: number;
+  snow: Points | null;
+  aurora: Mesh | null;
+  night: boolean;
+  headlights: Headlights;
+  smoke: Particles;
   crowd: { sprite: Sprite; base: number; phase: number }[];
   particles: Particles;
   dispose(): void;
@@ -483,6 +539,20 @@ function ridgeTexture(theme: Theme, seed: number) {
     g.fillStyle = shade(theme.ridge.color, 0.8);
     for (let k = 0; k < 6; k++) g.fillRect(180 - (6 - k), 20 + k * 5, (6 - k) * 2 + 3, 3);
     g.fillRect(181, 16, 1, 4);
+  }
+  if (theme.ridge.landmark === 'towers') {
+    // Apartment blocks on the edge of the city
+    for (let k = 0; k < 26; k++) {
+      const x = 40 + r() * 190, w = 3 + r() * 5, h = 8 + r() * 16;
+      g.fillStyle = `#${new Color(theme.ridge.color).lerp(fog, 0.25 + r() * 0.4).getHexString()}`;
+      g.fillRect(Math.round(x), Math.round(42 - h), Math.round(w), 40);
+    }
+  }
+  if (theme.ridge.landmark === 'star') {
+    // The one on Mill Mountain, over Roanoke
+    const star = ['...X...', '...X...', 'XXXXXXX', '.XXXXX.', '..XXX..', '.XX.XX.', '.X...X.'];
+    g.fillStyle = '#f7f3e4';
+    star.forEach((row, y) => [...row].forEach((ch, x) => ch === 'X' && g.fillRect(247 + x, 6 + y, 1, 1)));
   }
   const t = tex(c);
   t.wrapT = RepeatWrapping;
@@ -599,10 +669,13 @@ export function buildWorld(t: Track, spec: WorldSpec): World {
   scene.background = new Color(theme.fog);
   scene.fog = new Fog(theme.fog, wx.near, wx.far);
 
-  const hemi = new HemisphereLight(theme.hemi[0], theme.hemi[1], 0.75 + wx.light * 0.25);
+  const night = !!theme.night;
+  const hemi = new HemisphereLight(theme.hemi[0], theme.hemi[1], night ? 1.1 : 1.05 + wx.light * 0.35);
   scene.add(hemi);
-  const sun = new DirectionalLight(0xfff3e0, 0.35 + wx.light * 0.75);
-  sun.position.set(80, 140, 40);
+  // Stages run broadly toward +z, so this keeps the sun over the driver's
+  // shoulder and the back of the car out of its own shadow
+  const sun = new DirectionalLight(night ? 0x9db8e0 : 0xfff3e0, night ? 0.5 : 0.5 + wx.light * 1.15);
+  sun.position.set(70, 120, -80);
   scene.add(sun);
 
   // Sky dome and distant ridges both ignore fog and ride with the camera
@@ -642,6 +715,7 @@ export function buildWorld(t: Track, spec: WorldSpec): World {
   const tcol = new Float32Array(tp.count * 3);
   const tuv = terrainGeo.attributes.uv;
   const flat = W / 2 + 8;
+  const lift = night ? 1 : 1.35; // the tint multiplies an already dark texture
   let farY = (t.minY + t.maxY) / 2;
   const heightAt = (x: number, z: number) => {
     let near = corridor.nearest(x, z, 3);
@@ -652,8 +726,8 @@ export function buildWorld(t: Track, spec: WorldSpec): World {
     const k = Math.min(1, (d - flat) / 35);
     const ease = k * k * (3 - 2 * k);
     let h = ry + ease * (theme.relief * (noise(x / 55, z / 55) * 2 - 0.7) + theme.relief * 0.4 * (noise(x / 17 + 9, z / 17) - 0.5));
-    if (water === 'paddies' && waterLevel !== null && d > W / 2 + 3) {
-      const kk = Math.min(1, (d - (W / 2 + 3)) / 4);
+    if (water === 'paddies' && waterLevel !== null && d > W / 2 + 7.6) {
+      const kk = Math.min(1, (d - (W / 2 + 7.6)) / 2.6);
       const dike = Math.abs(Math.sin((x * 0.8 + z * 0.6) / 7)) < 0.09 || Math.abs(Math.sin((x * -0.6 + z * 0.8) / 9)) < 0.07;
       const field = waterLevel - 0.12 + noise(x / 30, z / 30) * 0.4 + (dike ? 0.45 : 0);
       h = ry - 0.1 + (field - (ry - 0.1)) * kk;
@@ -668,7 +742,7 @@ export function buildWorld(t: Track, spec: WorldSpec): World {
     const x = tp.getX(i), z = tp.getZ(i);
     const { h, d } = heightAt(x, z);
     tp.setY(i, h);
-    const v = 0.82 + noise(x / 9 + 50, z / 9) * 0.32 - (d < flat ? 0.06 : 0);
+    const v = (0.82 + noise(x / 9 + 50, z / 9) * 0.32 - (d < flat ? 0.06 : 0)) * lift;
     tcol[i * 3] = tint.r * v;
     tcol[i * 3 + 1] = tint.g * v;
     tcol[i * 3 + 2] = tint.b * v;
@@ -720,13 +794,18 @@ export function buildWorld(t: Track, spec: WorldSpec): World {
   scene.add(new Mesh(ribbon(W / 2, W / 2 + 1.8, 0.0, 4), vergeMat));
   scene.add(new Mesh(ribbon(-W / 2 - 1.8, -W / 2, 0.0, 4), vergeMat));
 
+  const built = buildScenery({
+    scene, t, town: theme.town, heightAt, waterLevel, r, keep,
+    nearest: (x, z) => corridor.nearest(x, z, 2),
+  });
+
   // Trees: a couple of sprite variants per species, instanced
   const quad = keep(crossedQuad());
   const kinds = theme.trees;
   const variants: { kind: TreeKind; mat: MeshLambertMaterial; mats: Matrix4[] }[] = [];
   for (const [kind] of kinds) {
     for (let v = 0; v < 2; v++) {
-      variants.push({ kind, mat: keep(new MeshLambertMaterial({ map: keep(treeSprite(kind, r)), alphaTest: 0.5, side: DoubleSide })), mats: [] });
+      variants.push({ kind, mat: keep(new MeshLambertMaterial({ map: keep(treeSprite(kind, r)), alphaTest: 0.5, side: FrontSide })), mats: [] });
     }
   }
   const pickVariant = () => {
@@ -741,6 +820,7 @@ export function buildWorld(t: Track, spec: WorldSpec): World {
   const place = (x: number, z: number, scale: number) => {
     const near = corridor.nearest(x, z, 3);
     if (near.i >= 0 && near.d < W / 2 + 9) return;
+    if (built(x, z)) return;
     const { h } = heightAt(x, z);
     if (waterLevel !== null && h < waterLevel + 0.15) return;
     const v = pickVariant();
@@ -830,14 +910,15 @@ export function buildWorld(t: Track, spec: WorldSpec): World {
 
   // Spectators at a few corners, standing well back
   const crowd: World['crowd'] = [];
-  const people = Array.from({ length: 6 }, () => keep(new SpriteMaterial({ map: keep(personTexture(r)) })));
+  const people = Array.from({ length: 6 }, () => keep(new SpriteMaterial({ map: keep(personTexture(r)), color: night ? '#56637c' : '#ffffff' })));
   for (const c of t.crowds) {
     const count = 6 + Math.floor(r() * 9);
     for (let k = 0; k < count; k++) {
       const i = Math.max(0, Math.min(t.n - 1, Math.round((c.s + (r() - 0.5) * 22) / STEP)));
-      const off = W / 2 + 10 + r() * 4;
+      const off = W / 2 + 8.4 + r() * 3;
       const rx = -t.tz[i], rz = t.tx[i];
       const x = t.x[i] - rx * off * c.side, z = t.z[i] - rz * off * c.side;
+      if (built(x, z)) continue;
       const { h } = heightAt(x, z);
       const s = new Sprite(people[Math.floor(r() * people.length)]);
       s.scale.set(0.6, 1.75, 1);
@@ -863,13 +944,83 @@ export function buildWorld(t: Track, spec: WorldSpec): World {
     scene.add(rain);
   }
 
+  let snow: Points | null = null;
+  if (wx.snow) {
+    const pos = new Float32Array(wx.snow * 3);
+    for (let i = 0; i < wx.snow; i++) pos.set([(r() - 0.5) * 50, r() * 20 - 4, (r() - 0.5) * 50], i * 3);
+    const g = keep(new BufferGeometry());
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    snow = new Points(g, keep(new PointsMaterial({ color: '#e9f1f6', size: 2, sizeAttenuation: false, transparent: true, opacity: 0.8 })));
+    snow.frustumCulled = false;
+    scene.add(snow);
+  }
+
+  // Stars, a moon, and the northern lights
+  let aurora: Mesh | null = null;
+  if (night) {
+    const n = 420, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const a = r() * Math.PI * 2, e = 0.08 + Math.pow(r(), 0.8) * 1.35, b = 0.25 + r() * r() * 0.75;
+      pos.set([Math.cos(a) * Math.cos(e) * 440, Math.sin(e) * 440, Math.sin(a) * Math.cos(e) * 440], i * 3);
+      col.set([b, b, b * 1.05], i * 3);
+    }
+    const g = keep(new BufferGeometry());
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    g.setAttribute('color', new BufferAttribute(col, 3));
+    const stars = new Points(g, keep(new PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, fog: false, depthWrite: false })));
+    stars.renderOrder = -2;
+    stars.frustumCulled = false;
+    sky.add(stars);
+    const moon = new Mesh(keep(new SphereGeometry(9, 12, 8)), keep(new MeshBasicMaterial({ color: '#e8ecdf', fog: false, depthWrite: false })));
+    moon.position.set(150, 190, 330);
+    moon.renderOrder = -2;
+    sky.add(moon);
+
+    const [c, x] = canvas(256, 48);
+    for (let i = 0; i < 256; i++) {
+      const a = (i / 256) * Math.PI * 2;
+      const base = 34 + Math.sin(a * 2) * 6 + Math.sin(a * 5 + 1) * 3;
+      const strength = Math.max(0, 0.5 + 0.5 * Math.sin(a * 3 + 2)) * (0.55 + 0.45 * Math.sin(a * 23) * Math.sin(a * 7));
+      for (let y = 0; y < 48; y++) {
+        const up = base - y;
+        if (up < 0 || up > 30) continue;
+        const k = strength * Math.pow(1 - up / 30, 1.6) * Math.min(1, up / 2);
+        x.fillStyle = `rgba(${Math.round(70 + up * 4)},${Math.round(235 - up * 4)},${Math.round(160 + up)},${(k * 0.8).toFixed(3)})`;
+        x.fillRect(i, y, 1, 1);
+      }
+    }
+    const at = keep(tex(c));
+    aurora = new Mesh(
+      keep(new CylinderGeometry(405, 430, 190, 48, 1, true)),
+      keep(new MeshBasicMaterial({ map: at, transparent: true, side: BackSide, fog: false, depthWrite: false, blending: AdditiveBlending })),
+    );
+    aurora.position.y = 125;
+    aurora.renderOrder = -2;
+    sky.add(aurora);
+  }
+
+  const headlights: Headlights = {
+    pos: { value: [new Vector3(), new Vector3()] }, dir: { value: new Vector3(0, 0, 1) }, power: { value: [0, 0] },
+  };
+  if (night) {
+    scene.traverse((o) => {
+      const m = (o as Mesh).material;
+      for (const x of Array.isArray(m) ? m : m ? [m] : []) if (x instanceof MeshLambertMaterial) litByHeadlights(x, headlights);
+    });
+  }
+
   const particles = new Particles();
-  keep(particles.points.geometry);
-  keep(particles.points.material as ShaderMaterial);
-  scene.add(particles.points);
+  const smoke = new Particles(70);
+  smoke.setColor('#3b3f40');
+  for (const p of [particles, smoke]) {
+    keep(p.points.geometry);
+    keep(p.points.material as ShaderMaterial);
+    scene.add(p.points);
+  }
 
   return {
     scene, corridor, waterLevel, sky, ridge, rain, rainSpeed: spec.weather === 'Rain' ? 26 : 16, crowd, particles,
+    snow, aurora, night, headlights, smoke,
     dispose() {
       for (const d of disposables) d.dispose();
     },

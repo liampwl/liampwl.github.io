@@ -11,6 +11,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import type { Dent } from './rally-stage/damage';
 import { blobShadow, loadTiguan } from './rally-tiguan';
 
 // Hub centers in model space, measured from the source model
@@ -25,12 +26,41 @@ export interface CarView {
   dispose(): void;
 }
 
+export interface ServiceCar {
+  set(dents: Dent[], dirt: number): void;
+}
+
+// The championship's service bay: the same turntable, with the car as it
+// came off the last stage
+export async function mountServiceCar(canvas: HTMLCanvasElement): Promise<ServiceCar> {
+  const { RallyCar } = await import('./rally-stage/body');
+  const car = new RallyCar(await loadTiguan());
+  turntable(canvas, car.root, undefined, 7);
+  return {
+    set(dents, dirt) {
+      car.setDents(dents);
+      car.setDirt(dirt);
+    },
+  };
+}
+
 export async function mountCar(
   canvas: HTMLCanvasElement,
   lines: SVGPathElement,
   dots: [SVGCircleElement, SVGCircleElement],
   layout: { barY: number; stemX: number; stemY: number },
 ): Promise<CarView> {
+  const model = await loadTiguan();
+  return turntable(canvas, model.clone(), { lines, dots, layout });
+}
+
+interface Callout {
+  lines: SVGPathElement;
+  dots: [SVGCircleElement, SVGCircleElement];
+  layout: { barY: number; stemX: number; stemY: number };
+}
+
+function turntable(canvas: HTMLCanvasElement, car: Group, callout?: Callout, distance = 5.9): CarView {
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(1);
   renderer.setSize(canvas.width, canvas.height, false);
@@ -38,7 +68,7 @@ export async function mountCar(
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(26, canvas.width / canvas.height, 0.1, 50);
-  camera.position.set(0, 1.55, 5.9);
+  camera.position.set(0, 1.55, distance);
   camera.lookAt(0, 0.6, 0);
 
   scene.add(new AmbientLight(0xffffff, 0.85));
@@ -49,12 +79,10 @@ export async function mountCar(
   rim.position.set(-4, 2, -5);
   scene.add(rim);
 
-  const model = await loadTiguan();
-
   // The source model is centered on its wheelbase with the ground at y=0
-  const turntable = new Group();
-  turntable.add(model.clone(), blobShadow(4.7, 2.15));
-  scene.add(turntable);
+  const table = new Group();
+  table.add(car, blobShadow(4.7, 2.15));
+  scene.add(table);
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let angle = -0.55;
@@ -88,8 +116,10 @@ export async function mountCar(
   const proj = new Vector3();
 
   function updateLines() {
+    if (!callout) return;
+    const { lines, dots, layout } = callout;
     const pts = hubs.map((h) => {
-      world.copy(h).applyMatrix4(turntable.matrixWorld);
+      world.copy(h).applyMatrix4(table.matrixWorld);
       const dist = world.distanceTo(camera.position);
       proj.copy(world).project(camera);
       return {
@@ -122,8 +152,8 @@ export async function mountCar(
     // Skip work while the Set Up pane is hidden or the tab is in the background
     if (document.hidden || canvas.offsetParent === null) return;
     if (!dragging && !reduceMotion && now - idleSince > 1200) angle += dt * 0.4;
-    turntable.rotation.y = angle;
-    turntable.updateMatrixWorld();
+    table.rotation.y = angle;
+    table.updateMatrixWorld();
     renderer.render(scene, camera);
     updateLines();
   }

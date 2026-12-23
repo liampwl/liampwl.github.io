@@ -69,12 +69,28 @@ const stages = [
     short: 'Graduate School', banner: ['rally', 'tarheel'], bannerColor: '#3f6f8f',
     region: 'usEast', country: 'u', lat: 35.91, lon: -79.05,
     weather: 'Dry', temp: 18, surfaces: 'Newsletters, Funding searches',
-    drive: { surface: 'gravel', scenery: 'hardwoods', seed: 7, hills: 9 },
+    drive: { surface: 'gravel', scenery: 'campus', seed: 7, hills: 9 },
     ...byOrg('The Graduate School'),
   },
 ];
 
-const lastStage = `SS0${stages.length}`;
+// Not a job. Drivable like the others, but kept out of the CV counts
+const cvStages = stages.length;
+const bonus = {
+  short: 'Winter Break', banner: ['rally', 'winter'], bannerColor: '#23385c', bonus: true,
+  region: 'usEast', country: '', lat: 0, lon: 0,
+  weather: 'Snow', temp: -4, surfaces: 'Snow, ice, a little more ice',
+  drive: { surface: 'snow', scenery: 'winter', seed: 8, hills: 7 },
+  organization: '', role: 'Bonus stage', dateRange: 'After dark', location: 'Off the CV',
+  description: 'No job here. Night, snow, about half the grip of a dry road, and whatever headlights you have left. It is also the last round of the championship.',
+  links: undefined,
+};
+const allStages = [...stages, bonus];
+
+// Championship order is the order things happened
+const calendar = [5, 4, 3, 2, 0, 1, 6, 7].map((index) => ({ index, code: `SS0${index + 1}`, short: allStages[index].short }));
+
+const lastStage = `SS0${cvStages}`;
 const buildDate = new Intl.DateTimeFormat('en-US', {
   month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York',
 }).format(new Date()).replace(',', '');
@@ -178,6 +194,59 @@ const records = [
         <div class="foot">
           <span><i>↵</i> Go to stage <i>Esc</i> Back</span>
           <span><i>↑</i><i>↓</i> Select</span>
+        </div>
+      </section>
+
+      <!-- Championship: standings and calendar -->
+      <section class="scr scr-champ" data-screen="champ" hidden>
+        <nav class="tabs" aria-label="Championship">
+          <span class="on">Championship</span>
+          <button id="champ-quit">Quit</button>
+        </nav>
+        <div class="player">Player 1 <span>liam</span></div>
+        <p class="results-title" id="champ-round"></p>
+        <table class="results-table champ-table">
+          <thead><tr><th>Pos</th><th>Driver</th><th>Car</th><th>Last</th><th>Points</th></tr></thead>
+          <tbody id="champ-body"></tbody>
+        </table>
+        <p class="champ-verdict" id="champ-verdict"></p>
+        <ol class="list champ-actions" id="champ-actions"></ol>
+        <div class="col">
+          <div class="tr-title">Calendar</div>
+          <div class="tr-sub" id="champ-season"></div>
+          <ol class="champ-calendar" id="champ-calendar"></ol>
+        </div>
+        <div class="foot">
+          <span><i>↵</i> Select <i>Esc</i> Back</span>
+          <span><i>↑</i><i>↓</i> Choose</span>
+        </div>
+      </section>
+
+      <!-- Service: 45 minutes with the car between rounds -->
+      <section class="scr scr-repair" data-screen="repair" hidden>
+        <nav class="tabs" aria-label="Service">
+          <span class="on">Repair</span>
+          <button id="repair-back">Standings</button>
+        </nav>
+        <div class="player">Player 1 <span>liam</span></div>
+        <canvas class="repair-car" id="repair-car" width="400" height="190" aria-label="The car as it finished the last stage; drag to spin"></canvas>
+        <div class="repair-panel">
+          <span id="repair-name"></span>
+          <strong id="repair-state"></strong>
+        </div>
+        <div class="usebar repair-meter" id="repair-meter"></div>
+        <div class="usebar-labels repair-labels"><span>New</span><span>Condition</span><span>Scrap</span></div>
+        <p class="setup-desc repair-effect" id="repair-effect" aria-live="polite"></p>
+        <div class="col">
+          <div class="tr-title">Time Remaining</div>
+          <div class="tr-sub">Service time allocation</div>
+          <div class="tr-big"><span id="repair-time"></span> <small>(mm:ss)</small></div>
+          <div class="driver"><span id="repair-next"></span></div>
+          <ol class="list" id="repair-list"></ol>
+        </div>
+        <div class="foot">
+          <span><i>↵</i> Repair <i>Esc</i> Standings</span>
+          <span><i>↑</i><i>↓</i> Choose</span>
         </div>
       </section>
 
@@ -313,8 +382,8 @@ const records = [
           <ol class="list" id="results-list"></ol>
         </div>
         <div class="foot">
-          <span><i>↵</i> Select <i>R</i> Retry</span>
-          <span><i>Esc</i> Service area</span>
+          <span><i>↵</i> Select <span id="results-foot-retry"><i>R</i> Retry</span></span>
+          <span><i>Esc</i> <span id="results-foot-back">Service area</span></span>
         </div>
       </section>
     </div>
@@ -331,7 +400,12 @@ const records = [
     </div>
   </div>
 
+  <script type="application/json" id="rally-calendar" set:html={JSON.stringify(calendar)} />
   <script>
+    import { setupChampionship } from '../scripts/rally-champ';
+
+    setupChampionship(JSON.parse(document.getElementById('rally-calendar')!.textContent!));
+
     let started = false;
     document.addEventListener('rally:setup', async () => {
       if (started) return;
@@ -359,14 +433,16 @@ const records = [
         await runStage((e as CustomEvent).detail);
       } catch (err) {
         console.warn('Stage failed to load:', err);
-        document.dispatchEvent(new CustomEvent('rally:race-exit', { detail: (e as CustomEvent).detail.index }));
+        document.dispatchEvent(new CustomEvent('rally:race-exit', {
+          detail: { index: (e as CustomEvent).detail.index, champ: !!(e as CustomEvent).detail.champ },
+        }));
       }
     });
   </script>
 
   <noscript><p style="padding:2rem">Rally mode needs JavaScript. <a href="/">Back to the normal site</a>.</p></noscript>
 
-  <script is:inline define:vars={{ stages, skills, records, maps }}>
+  <script is:inline define:vars={{ stages: allStages, cvStages, skills, records, maps }}>
     (function () {
       const $ = (s) => document.querySelector(s);
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -435,7 +511,7 @@ const records = [
         Cloudy: wrap('0 0 24 24', cloud('#fbfbf6', 0)),
         Drizzle: wrap('0 0 24 24', cloud('#fbfbf6', -3) + `<g stroke="${INK}" stroke-width="1.3"><line x1="8" y1="18" x2="7" y2="20"/><line x1="12" y1="18" x2="11" y2="20"/><line x1="16" y1="18" x2="15" y2="20"/></g>`),
         Rain: wrap('0 0 24 24', cloud('#e4e8e6', -4) + `<g stroke="${INK}" stroke-width="1.3"><line x1="7" y1="16" x2="5.5" y2="21"/><line x1="11" y1="16" x2="9.5" y2="21"/><line x1="15" y1="16" x2="13.5" y2="21"/><line x1="19" y1="16" x2="17.5" y2="20"/></g>`),
-        Storm: wrap('0 0 24 24', cloud('#c9cfcf', -4) + `<path d="M13 14l-3 5h3l-2 4 5-6h-3l2-3z" fill="#f2d84a" stroke="${INK}" stroke-width="1"/>`),
+        Snow: wrap('0 0 24 24', cloud('#e4e8e6', -4) + `<g fill="#fff" stroke="${INK}" stroke-width=".8"><rect x="6" y="17" width="2.4" height="2.4"/><rect x="11" y="19.5" width="2.4" height="2.4"/><rect x="16" y="17" width="2.4" height="2.4"/></g>`),
       };
 
       const L = `fill="none" stroke="#1f2222" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"`;
@@ -510,6 +586,7 @@ const records = [
       /* ---------- main menu ---------- */
       const MENU = [
         { label: 'stages', go: () => { show('service'); tab('info'); } },
+        { label: 'championship', go: () => document.dispatchEvent(new CustomEvent('rally:champ')) },
         { label: 'set up', go: () => { show('service'); tab('setup'); } },
         { label: 'records', go: () => show('records') },
         { label: 'cv', go: () => (location.href = '/resume.pdf') },
@@ -622,8 +699,10 @@ const records = [
       }
 
       // Information: map, weather, stage list
-      const COLORS = { ocean: '#5d7f96', land: '#7894a5', home: '#b8dcc1' };
+      const DAY = { ocean: '#5d7f96', land: '#7894a5', home: '#b8dcc1' };
+      const NIGHT = { ocean: '#1c2a42', land: '#c9d6df', home: '#c9d6df' };
       function drawMap(st) {
+        const COLORS = st.bonus ? NIGHT : DAY;
         const m = maps[st.region];
         const cw = 260 / m.cols, ch = 208 / m.rows.length;
         let out = `<rect width="260" height="208" fill="${COLORS.ocean}"/>`;
@@ -642,12 +721,12 @@ const records = [
         });
         const pos = (s) => [((s.lon - m.lon[0]) / (m.lon[1] - m.lon[0])) * 260, ((m.lat[1] - s.lat) / (m.lat[1] - m.lat[0])) * 208];
         stages.forEach((s) => {
-          if (s.region !== st.region || s === st) return;
+          if (s.region !== st.region || s === st || s.bonus || st.bonus) return;
           const [x, y] = pos(s);
           out += `<rect x="${x - 4}" y="${y - 4}" width="8" height="8" fill="none" stroke="#f3efa0" stroke-width="1"/>`;
         });
         const [x, y] = pos(st);
-        out += `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="#f3efa0" stroke="${INK}" stroke-width="1"/>`;
+        if (!st.bonus) out += `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="#f3efa0" stroke="${INK}" stroke-width="1"/>`;
         $('#map').innerHTML = out;
       }
 
@@ -704,14 +783,14 @@ const records = [
         $('#temp-label').textContent = `${st.temp}°c`;
         $('#temp-label').style.left = `${Math.min(92, Math.max(8, (st.temp / 40) * 100))}%`;
         const year = st.dateRange.match(/(\d{4})(?!.*\d{4})/);
-        $('#day').innerHTML = `${/Present/.test(st.dateRange) ? new Date().getFullYear() : year ? year[1] : ''} <span>Stage ${stageIdx + 1} of ${stages.length}</span>`;
+        $('#day').innerHTML = `${st.bonus ? 'Bonus' : /Present/.test(st.dateRange) ? new Date().getFullYear() : year ? year[1] : ''} <span>Stage ${stageIdx + 1} of ${cvStages}</span>`;
         $('#facts').innerHTML = '';
         [['Location', st.location], ['Dates', st.dateRange.replace(/\s—\s/, '–')], ['Surfaces', st.surfaces]].forEach(([k, v]) => {
           const d = document.createElement('div');
           d.textContent = `${k}: ${v}`;
           $('#facts').appendChild(d);
         });
-        $('#info-role').textContent = `${st.role} — ${st.organization}`;
+        $('#info-role').textContent = st.organization ? `${st.role} — ${st.organization}` : st.role;
         setDesc($('#info-desc'), st.description, st.links);
       }
 
@@ -743,7 +822,7 @@ const records = [
         $('#skill-list').appendChild(li);
       });
 
-      for (let i = 0; i < stages.length; i++) {
+      for (let i = 0; i < cvStages; i++) {
         const seg = document.createElement('div');
         $('#usebar').appendChild(seg);
       }
@@ -772,7 +851,7 @@ const records = [
         recordButtons.push(b);
         $('#record-list').appendChild(li);
       });
-      for (let i = 0; i < stages.length; i++) $('#rec-bar').appendChild(document.createElement('div'));
+      for (let i = 0; i < cvStages; i++) $('#rec-bar').appendChild(document.createElement('div'));
 
       const recGo = $('#rec-go');
       recGo.appendChild(iconCanvas(10, 10, CHEVRON, 'chev'));
@@ -807,8 +886,8 @@ const records = [
 
       // Race: the stage module takes over from the loading screen and hands
       // back with rally:race-exit
-      const SURFACE_NAMES = { tarmac: 'Tarmac', gravel: 'Gravel', clay: 'Red clay' };
-      function race(i) {
+      const SURFACE_NAMES = { tarmac: 'Tarmac', gravel: 'Gravel', clay: 'Red clay', snow: 'Packed snow' };
+      function race(i, champ) {
         const st = stages[i];
         drawBanner(st, $('#load-banner'));
         $('#load-title').textContent = `SS0${i + 1}  ${st.short}`;
@@ -826,15 +905,20 @@ const records = [
         document.dispatchEvent(new CustomEvent('rally:race', {
           detail: {
             index: i, code: `SS0${i + 1}`, short: st.short, banner: st.banner, bannerColor: st.bannerColor,
-            weather: st.weather, temp: st.temp, drive: st.drive,
+            weather: st.weather, temp: st.temp, drive: st.drive, champ,
           },
         }));
       }
       document.addEventListener('rally:show', (e) => show(e.detail));
+      document.addEventListener('rally:race-stage', (e) => race(e.detail.index, e.detail.champ));
       document.addEventListener('rally:race-exit', (e) => {
+        if (e.detail.champ) {
+          document.dispatchEvent(new CustomEvent('rally:champ'));
+          return;
+        }
         show('service');
         tab('info');
-        selectStage(e.detail);
+        selectStage(e.detail.index);
       });
 
       selectStage(0);
@@ -845,7 +929,7 @@ const records = [
       /* ---------- keyboard ---------- */
       document.addEventListener('keydown', (e) => {
         const k = e.key;
-        if (screen === 'loading' || screen === 'race' || screen === 'results') return;
+        if (['loading', 'race', 'results', 'champ', 'repair'].includes(screen)) return;
         if (screen === 'menu') {
           if (k === 'ArrowRight' || k === 'ArrowDown') { e.preventDefault(); menuSelect(menuIdx + 1); }
           else if (k === 'ArrowLeft' || k === 'ArrowUp') { e.preventDefault(); menuSelect(menuIdx - 1); }
@@ -1377,7 +1461,8 @@ const records = [
     width: 352px;
     height: 11px;
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     gap: 1px;
     background: #6c7576;
     border: 1px solid #6c7576;
@@ -1551,6 +1636,115 @@ const records = [
 
   .rec-go-wrap[hidden] {
     display: none;
+  }
+
+  /* Championship */
+  .scr-champ,
+  .scr-repair {
+    background: var(--bg);
+  }
+
+  .cmr .list em {
+    font-style: normal;
+    font-size: 11px;
+  }
+
+  .champ-verdict {
+    position: absolute;
+    left: 30px;
+    top: 302px;
+    width: 394px;
+    font-size: 12px;
+    line-height: 15px;
+    font-weight: 500;
+  }
+
+  .cmr .champ-actions {
+    position: absolute;
+    left: 30px;
+    top: 350px;
+    width: 220px;
+  }
+
+  .champ-calendar {
+    list-style: none;
+    border-top: 2px solid var(--rule);
+    margin-top: 6px;
+  }
+
+  .champ-calendar li {
+    display: flex;
+    justify-content: space-between;
+    height: 20px;
+    line-height: 19px;
+    border-bottom: 1px solid var(--rule);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    white-space: pre;
+  }
+
+  .champ-calendar li.on {
+    color: var(--light);
+  }
+
+  .champ-calendar li:not(.on):not(.past) {
+    color: #4d5556;
+  }
+
+  .champ-calendar em {
+    font-style: normal;
+  }
+
+  .repair-car {
+    position: absolute;
+    left: 20px;
+    top: 50px;
+    width: 400px;
+    height: 190px;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .repair-panel {
+    position: absolute;
+    left: 30px;
+    top: 248px;
+    width: 352px;
+    height: 50px;
+    padding: 0 14px;
+    background: #e3e8c2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .repair-panel strong {
+    font-family: 'Michroma', 'Archivo', sans-serif;
+    font-size: 15px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+
+  .usebar.repair-meter {
+    top: 308px;
+  }
+
+  .usebar.repair-meter div {
+    background: #7f8887;
+  }
+
+  .usebar-labels.repair-labels {
+    top: 321px;
+  }
+
+  .setup-desc.repair-effect {
+    top: 346px;
+    font-size: 12px;
+    line-height: 15px;
   }
 
   /* Loading */

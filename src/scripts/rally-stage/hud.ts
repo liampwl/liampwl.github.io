@@ -1,4 +1,5 @@
 // In-stage HUD, drawn into a 640x480 canvas laid over the 3D view.
+import { damageColor, type Part } from './damage';
 import type { Note } from './track';
 
 const FONT = "Archivo, 'Helvetica Neue', Arial, sans-serif";
@@ -20,6 +21,9 @@ export interface HudState {
   noteAlpha: number;
   message: { text: string; sub?: string; color?: string; big?: boolean } | null;
   hint: string | null;
+  delta: number | null; // seconds against the ghost; negative is ahead
+  damage: Record<Part, number>;
+  replay: { blink: boolean; tapHint: boolean } | null;
   sound: boolean;
 }
 
@@ -160,8 +164,59 @@ export function noteIcon(g: CanvasRenderingContext2D, n: Note, cx: number, cy: n
   g.restore();
 }
 
+// The car from above, colored by what has been hit. Drawn on a 2px grid.
+function damageCar(g: CanvasRenderingContext2D, x: number, y: number, d: Record<Part, number>) {
+  const px = (cx: number, cy: number, w: number, h: number, c: string) => {
+    g.fillStyle = c;
+    g.fillRect(x + cx * 2, y + cy * 2, w * 2, h * 2);
+  };
+  const body = damageColor(d.body), rubber = damageColor(d.dampers);
+  px(2, 0, 7, 1, body);
+  px(1, 1, 9, 19, body);
+  px(2, 20, 7, 1, body);
+  px(2, 2, 7, 4, damageColor(d.engine)); // bonnet
+  px(2, 7, 7, 2, '#2a2e2f');
+  px(3, 10, 5, 5, damageColor(d.gearbox)); // the tunnel, more or less
+  px(2, 17, 7, 2, '#2a2e2f');
+  px(2, 6, 7, 1, '#2a2e2f');
+  for (const wx of [0, 10]) {
+    px(wx, 3, 1, 4, damageColor(Math.max(d.steering, d.dampers)));
+    px(wx, 14, 1, 4, rubber);
+  }
+  px(1, 0, 2, 1, damageColor(d.lights));
+  px(8, 0, 2, 1, damageColor(d.lights));
+}
+
 export function drawHud(g: CanvasRenderingContext2D, s: HudState) {
   g.clearRect(0, 0, 640, 480);
+
+  if (s.replay) {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, 640, 44);
+    g.fillRect(0, 436, 640, 44);
+    if (s.replay.blink) {
+      g.fillStyle = '#e0583c';
+      g.beginPath();
+      g.arc(28, 22, 5, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.font = `800 15px ${FONT}`;
+    g.textAlign = 'left';
+    g.fillStyle = LIGHT;
+    g.fillText('REPLAY', 42, 27);
+    lcd(g, formatTime(s.time ?? 0), 618, 14, 18, LIGHT, 'rgba(242,244,238,0.1)', 'right');
+    g.font = `700 11px ${FONT}`;
+    g.fillStyle = '#f3efa0';
+    g.fillText(s.code, 22, 462);
+    g.fillStyle = LIGHT;
+    g.fillText(s.name, 56, 462);
+    g.textAlign = 'right';
+    g.fillText(`${Math.round(s.speed)} km/h`, 618, 462);
+    g.textAlign = 'center';
+    g.fillStyle = 'rgba(242,244,238,0.6)';
+    g.fillText(s.replay.tapHint ? 'Tap to skip' : 'Esc to skip', 320, 462);
+    return;
+  }
 
   // Stage tag
   g.fillStyle = PANEL;
@@ -180,6 +235,22 @@ export function drawHud(g: CanvasRenderingContext2D, s: HudState) {
   g.fillStyle = PANEL;
   g.fillRect(486, 14, 140, 34);
   lcd(g, formatTime(s.time ?? 0), 618, 22, 18, s.time === null ? 'rgba(242,244,238,0.5)' : LIGHT, 'rgba(242,244,238,0.1)', 'right');
+
+  // Against your best run
+  if (s.delta !== null) {
+    const ahead = s.delta <= 0;
+    g.fillStyle = PANEL;
+    g.fillRect(556, 50, 70, 20);
+    g.font = `italic 800 13px ${FONT}`;
+    g.textAlign = 'right';
+    g.fillStyle = ahead ? '#a8e0a0' : '#ff8f6b';
+    g.fillText(`${ahead ? '−' : '+'}${Math.abs(s.delta).toFixed(2)}`, 618, 65);
+  }
+
+  // Condition of the car
+  g.fillStyle = PANEL;
+  g.fillRect(594, 78, 32, 50);
+  damageCar(g, 599, 82, s.damage);
 
   // Progress strip
   const px = 22, py0 = 96, py1 = 372;

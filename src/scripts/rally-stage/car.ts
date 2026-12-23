@@ -13,10 +13,11 @@ export const SURFACES: Record<string, Surface> = {
   tarmac: { grip: 1.0, top: 46, loose: false },
   gravel: { grip: 0.72, top: 42, loose: true },
   clay: { grip: 0.7, top: 41, loose: true },
+  snow: { grip: 0.52, top: 40, loose: true },
 };
 
 export const WEATHER_GRIP: Record<string, number> = {
-  Bright: 1, Dry: 1, Cloudy: 0.97, Drizzle: 0.86, Rain: 0.76, Storm: 0.7,
+  Bright: 1, Dry: 1, Cloudy: 0.97, Drizzle: 0.86, Rain: 0.76, Storm: 0.7, Snow: 1,
 };
 
 export interface Input {
@@ -56,13 +57,20 @@ export function forwardSpeed(c: CarState) {
   return c.vx * Math.sin(c.heading) + c.vz * Math.cos(c.heading);
 }
 
+// What damage takes away
+export interface Tune {
+  power: number;
+  pull: number; // steering offset, −1…1
+}
+const FRESH: Tune = { power: 1, pull: 0 };
+
 export interface Ground {
   y: number;
   slope: number; // dy/ds along the road
   curve: number; // d²y/ds²; negative over a crest
 }
 
-export function stepCar(c: CarState, inp: Input, dt: number, grip: number, top: number, offroad: number, ground: Ground) {
+export function stepCar(c: CarState, inp: Input, dt: number, grip: number, top: number, offroad: number, ground: Ground, tune: Tune = FRESH) {
   const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
   const rx = -fz, rz = fx;
   let vf = c.vx * fx + c.vz * fz;
@@ -70,7 +78,7 @@ export function stepCar(c: CarState, inp: Input, dt: number, grip: number, top: 
   const speed = Math.hypot(c.vx, c.vz);
 
   // Steering eases in, snaps back faster, and narrows with speed
-  const target = inp.steer;
+  const target = Math.max(-1, Math.min(1, inp.steer + tune.pull));
   const rate = Math.sign(target) !== Math.sign(c.steer) || target === 0 ? 6 : 3.2;
   c.steer += Math.max(-dt * rate, Math.min(dt * rate, target - c.steer));
   const maxSteer = 0.62 - 0.46 * Math.min(1, speed / 38);
@@ -84,7 +92,7 @@ export function stepCar(c: CarState, inp: Input, dt: number, grip: number, top: 
       vf -= 5 * inp.brake * dt;
       vf = Math.max(vf, -8);
     } else {
-      const drive = inp.throttle * 10.5 * Math.max(0, 1 - Math.max(0, vf) / top) ** 0.8 * (0.6 + 0.4 * g);
+      const drive = inp.throttle * tune.power * 10.5 * Math.max(0, 1 - Math.max(0, vf) / top) ** 0.8 * (0.6 + 0.4 * g);
       vf += drive * dt;
       if (vf > 0) vf = Math.max(0, vf - inp.brake * 11.5 * g * dt);
     }

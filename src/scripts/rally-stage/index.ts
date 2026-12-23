@@ -5,18 +5,23 @@ import {
   Group,
   Mesh,
   MeshLambertMaterial,
-  MeshPhongMaterial,
   PerspectiveCamera,
+  ShaderMaterial,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
-  type Material,
 } from 'three';
 import { blobShadow, loadTiguan } from '../rally-tiguan';
 import { RallyAudio } from './audio';
+import { ghostCar, RallyCar } from './body';
 import { forwardSpeed, newCar, stepCar, SURFACES, WEATHER_GRIP, type CarState, type Input } from './car';
+import { addDent, applyHit, applyLanding, cloneDamage, condition, freshDamage, type Damage } from './damage';
+import { Ghost, GhostRecorder, type Pose } from './ghost';
 import { drawHud, formatTime, type HudState } from './hud';
-import { buildTrack, parTimes, STEP, type Note, type Track } from './track';
+import { aimShot, planShots, Tape } from './replay';
+import { PLAYER, RIVALS, rivalPace, type Row } from './rivals';
+import { Skids } from './skids';
+import { buildTrack, parTimes, rng, STEP, type Note, type Track } from './track';
 import { buildWorld, type World } from './world';
 
 export interface StageSpec {
@@ -28,7 +33,14 @@ export interface StageSpec {
   weather: string;
   temp: number;
   drive: { surface: string; scenery: string; seed: number; hills: number; length?: number };
+  champ?: ChampRound;
 }
+
+// Set when the stage is a round of the championship: the car arrives in
+// whatever state service left it
+export interface ChampRound { round: number; rounds: number; season: number; damage: Damage; dirt: number }
+
+export interface StageResult { code: string; index: number; time: number; rows: Row[]; damage: Damage; dirt: number; champ?: ChampRound }
 
 const TIPS = [
   'Space pulls the handbrake. It is the fastest way around a hairpin and the slowest way around anything else.',
@@ -40,11 +52,12 @@ const TIPS = [
   'Your best time on each stage is saved in this browser.',
   'The real trophies are under Records on the main menu.',
   'A gamepad works: right trigger to go, left trigger to stop, A for the handbrake.',
+  'A pale car on the road is your own best run. Pass it and the clock turns green. G hides it.',
+  'Damage counts. A stage on its own starts with a fresh car; the championship does not.',
+  'After the finish, Replay runs the whole stage back from the trackside cameras.',
   'M turns sound on, including the co-driver. Headphones are recommended in open offices.',
 ];
 
-// Times are multiples of par, which is about what the car manages driven
-// flat-out on the ideal line
 // Stage-specific tips, from the field notes
 const LOCAL_TIPS: Record<string, string[]> = {
   SS02: [
@@ -53,14 +66,6 @@ const LOCAL_TIPS: Record<string, string[]> = {
     'If the office gets enough daylight, leave the overhead lights off. Someone will kindly show you the switch anyway.',
   ],
 };
-
-const RIVALS: [string, string, number][] = [
-  ['Reviewer 2', 'Subaru Impreza', 1.005],
-  ['Reviewer 1', 'Ford Focus', 1.05],
-  ['Committee Chair', 'Peugeot 206', 1.1],
-  ['The IRB', 'Volvo 240 Estate', 1.18],
-  ['Office Hours', 'Fiat Panda 4x4', 1.3],
-];
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const show = (name: string) => document.dispatchEvent(new CustomEvent('rally:show', { detail: name }));
@@ -182,7 +187,7 @@ export async function runStage(spec: StageSpec) {
   }
 }
 
-type Phase = 'countdown' | 'running' | 'finished' | 'results';
+type Phase = 'countdown' | 'running' | 'finished' | 'results' | 'replay';
 
 class Session {
   private track!: Track;
@@ -190,7 +195,31 @@ class Session {
   private camera = new PerspectiveCamera(62, 640 / 480, 0.3, 900);
   private carRoot = new Group();
   private shadowRoot = new Group();
-  private brakeMats: (MeshLambertMaterial | MeshPhongMaterial)[] = [];
+  private rally!: RallyCar;
+  private brakeMats: RallyCar['materials'] = [];
+  private skids!: Skids;
+  private damage: Damage = freshDamage();
+  private dirt = 0;
+  private scored = false;
+  private wallAt = 7.5; // metres past the edge of the road
+  private hitQuiet = 0;
+  private shiftCut = 0;
+  private lastGear = 1;
+
+  private ghost: Ghost | null = null;
+  private ghostMesh: Mesh | null = null;
+  private ghostOn = true;
+  private ghostPose: Pose = { x: 0, y: 0, z: 0, heading: 0 };
+  private recorder = new GhostRecorder();
+  private delta: number | null = null;
+
+  private tape = new Tape();
+  private shots: ReturnType<typeof planShots> = [];
+  private tapeClock = 0;
+  private tapeInput = { throttle: 0, brake: false, clock: 0 };
+  private tapeStart: { damage: Damage; dirt: number } = { damage: freshDamage(), dirt: 0 };
+  private tapeEnd: { damage: Damage; dirt: number } = { damage: freshDamage(), dirt: 0 };
+  private tapeDent = 0;
   private car!: CarState;
   private audio = new RallyAudio();
   private hud = ($('#stage-hud') as HTMLCanvasElement).getContext('2d')!;
@@ -273,21 +302,11 @@ class Session {
     await tick();
 
     const model = await loadTiguan((f) => progress(0.15 + f * 0.55));
-    const car = model.clone();
-    car.rotation.y = Math.PI; // the model faces −z
-    car.traverse((o) => {
-      const m = o as Mesh;
-      if (!m.isMesh) return;
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      const next = mats.map((mat: Material) => {
-        if (!/Taillight|Reflector Red|Dark Red Glossy/i.test(mat.name)) return mat;
-        const c = mat.clone() as MeshLambertMaterial | MeshPhongMaterial;
-        this.brakeMats.push(c);
-        return c;
-      });
-      m.material = Array.isArray(m.material) ? next : next[0];
-    });
-    this.carRoot.add(car);
+    const muck = { clay: '#a8623f', gravel: '#94805f', tarmac: '#77736a', snow: '#cfdbe4' }[spec.drive.surface] ?? '#94805f';
+    this.rally = new RallyCar(model);
+    this.rally.setDirtColor(muck);
+    this.brakeMats = this.rally.find(/Taillight|Reflector Red|Dark Red Glossy/i);
+    this.carRoot.add(this.rally.root);
     this.carRoot.rotation.order = 'YXZ';
     this.shadowRoot.add(blobShadow(4.7, 2.15));
     progress(0.75);
@@ -301,9 +320,17 @@ class Session {
       bannerColor: spec.bannerColor,
       seed: spec.drive.seed,
     });
-    this.world.scene.add(this.carRoot, this.shadowRoot);
+    this.skids = new Skids(spec.drive.surface === 'tarmac' ? '#0b0c0d' : spec.drive.surface === 'snow' ? '#7f97aa' : '#3b2a1c');
+    this.world.scene.add(this.carRoot, this.shadowRoot, this.skids.mesh);
+    if (spec.drive.surface === 'snow') this.wallAt = 2;
+    if (!spec.champ) this.ghost = Ghost.load(spec.code, this.track.length);
+    if (this.ghost) {
+      this.ghostMesh = ghostCar(model);
+      this.world.scene.add(this.ghostMesh);
+    }
+    this.shots = planShots(this.track, rng(spec.drive.seed * 101 + 3));
     this.world.particles.setColor(
-      this.loose ? (spec.drive.surface === 'clay' ? '#b8744f' : '#b49a77') : '#d3dadc',
+      spec.drive.surface === 'snow' ? '#8d9db0' : this.loose ? (spec.drive.surface === 'clay' ? '#b8744f' : '#b49a77') : '#d3dadc',
     );
     progress(0.95);
     await tick();
@@ -377,15 +404,26 @@ class Session {
     this.camYaw = this.car.heading;
     this.phase = 'countdown';
     this.clock = -3;
-    this.flash('3', undefined, 0.8, '#f3efa0', true);
+    this.flash('3', this.spec.champ ? `Round ${this.spec.champ.round + 1} of ${this.spec.champ.rounds}` : undefined, 0.8, '#f3efa0', true);
     this.penalty = 0;
     this.splitTimes = [];
     this.spoken.clear();
     this.topSpeed = 0;
     this.wrongFor = 0;
-    this.message = null;
     this.paused = false;
     $('#stage-pause').hidden = true;
+    this.damage = this.spec.champ ? cloneDamage(this.spec.champ.damage) : freshDamage();
+    this.dirt = this.spec.champ?.dirt ?? 0;
+    this.rally.setDents(this.damage.dents);
+    this.rally.setDirt(this.dirt);
+    this.tapeStart = { damage: cloneDamage(this.damage), dirt: this.dirt };
+    this.tape.clear();
+    this.recorder.reset();
+    this.ghost?.restart();
+    this.delta = null;
+    this.shiftCut = 0;
+    this.lastGear = 1;
+    this.skids.clear();
   }
 
   begin() {
@@ -405,6 +443,9 @@ class Session {
     };
     this.on(portrait, 'change', holdForPortrait);
     this.setupTouch();
+    this.on($('[data-screen="race"]'), 'click', () => {
+      if (this.phase === 'replay') this.endReplay();
+    });
     this.pauseItems = menu($('#pause-list'), [
       { label: 'Continue', go: () => this.setPaused(false) },
       { label: 'Restart stage', go: () => this.reset() },
@@ -427,7 +468,7 @@ class Session {
   }
 
   private setPaused(p: boolean) {
-    if (this.phase === 'results') return;
+    if (this.phase === 'results' || this.phase === 'replay') return;
     this.paused = p;
     $('#stage-pause').hidden = !p;
     if (p) {
@@ -451,12 +492,16 @@ class Session {
     if (e.repeat && this.keys.has(code)) return;
     this.keys.add(code);
 
+    if (this.phase === 'replay') {
+      if (['Escape', 'Enter', 'Space', 'KeyR'].includes(code)) this.endReplay();
+      return;
+    }
     if (this.phase === 'results') {
       if (code === 'ArrowUp' || code === 'ArrowDown') {
         this.resultIdx = (this.resultIdx + (code === 'ArrowUp' ? -1 : 1) + this.resultItems.length) % this.resultItems.length;
         this.highlight(this.resultItems, this.resultIdx);
       } else if (code === 'Enter') this.resultItems[this.resultIdx]?.b.click();
-      else if (code === 'KeyR') this.retry();
+      else if (code === 'KeyR' && !this.spec.champ) this.retry();
       else if (code === 'Escape') this.exit();
       return;
     }
@@ -471,6 +516,10 @@ class Session {
     if (code === 'Escape' || code === 'KeyP') this.setPaused(true);
     else if (code === 'KeyC') this.camMode = (this.camMode + 1) % 3;
     else if (code === 'KeyR') this.recover();
+    else if (code === 'KeyG' && this.ghost) {
+      this.ghostOn = !this.ghostOn;
+      this.flash(this.ghostOn ? 'Ghost on' : 'Ghost off', undefined, 1.2);
+    }
     else if (code === 'KeyM') this.toggleSound();
   }
 
@@ -509,6 +558,11 @@ class Session {
     this.pad.hand = !!p.buttons[0]?.pressed;
     const pressed = p.buttons.map((b) => b.pressed);
     const edge = (i: number) => pressed[i] && !this.pad.buttons[i];
+    if (this.phase === 'replay') {
+      if (edge(0) || edge(1) || edge(9)) this.endReplay();
+      this.pad.buttons = pressed;
+      return;
+    }
     if (edge(9)) this.phase === 'results' ? this.resultItems[this.resultIdx]?.b.click() : this.setPaused(!this.paused);
     if (edge(3)) this.camMode = (this.camMode + 1) % 3;
     if (edge(8)) this.recover();
@@ -554,6 +608,11 @@ class Session {
     return { steer: Math.max(-1, Math.min(1, err * 2.4)), throttle: v < target - 0.4 ? 1 : 0, brake: v > target + 0.6 ? 1 : 0, handbrake: false };
   }
 
+  private pace(i: number) {
+    const c = this.spec.champ;
+    return rivalPace(i, c ? c.round : null, c?.season ?? 0);
+  }
+
   private recover() {
     if (this.phase !== 'running') return;
     const t = this.track, i = Math.min(t.n - 1, Math.max(0, this.idx));
@@ -568,10 +627,10 @@ class Session {
     this.messageUntil = performance.now() + seconds * 1000;
   }
 
-  private locate() {
+  private locate(reach = 40) {
     const t = this.track, c = this.car;
     let best = this.idx, bd = Infinity;
-    for (let i = Math.max(0, this.idx - 25); i < Math.min(t.n, this.idx + 40); i++) {
+    for (let i = Math.max(0, this.idx - 25); i < Math.min(t.n, this.idx + reach); i++) {
       const dx = c.x - t.x[i], dz = c.z - t.z[i];
       const d = dx * dx + dz * dz;
       if (d < bd) {
@@ -612,7 +671,21 @@ class Session {
     const edge = t.width / 2;
     const out = Math.abs(this.offset) - edge;
     const offroad = out > 0.3 ? Math.min(1, out / 2) : 0;
-    stepCar(c, inp, dt, this.grip, this.top, offroad, this.ground());
+    const hurt = this.damage.parts;
+    if (this.shiftCut > 0) {
+      this.shiftCut -= dt;
+      inp = { ...inp, throttle: 0 };
+    }
+    stepCar(c, inp, dt, this.grip * (1 - hurt.dampers * 0.16), this.top * (1 - hurt.body * 0.07), offroad, this.ground(), {
+      power: 1 - hurt.engine * 0.34,
+      pull: this.phase === 'running' ? this.damage.pull * hurt.steering * 0.3 : 0,
+    });
+    if (c.gear > this.lastGear && this.phase === 'running') {
+      this.shiftCut = 0.05 + hurt.gearbox * 0.5;
+      this.audio.shift();
+    }
+    this.lastGear = c.gear;
+    this.hitQuiet = Math.max(0, this.hitQuiet - dt);
     if (this.phase === 'countdown') {
       c.vx = c.vz = 0;
       c.rpm = 1100 + this.input().throttle * 4800;
@@ -620,7 +693,7 @@ class Session {
 
     // Scenery wall beyond the verge
     this.locate();
-    const wall = edge + 7.5;
+    const wall = edge + this.wallAt;
     if (Math.abs(this.offset) > wall) {
       const sign = Math.sign(this.offset);
       const i = this.idx;
@@ -634,7 +707,7 @@ class Session {
         c.vz -= lz * sign * vn * 1.25;
         c.vx *= 0.7;
         c.vz *= 0.7;
-        if (vn > 3) this.impact(vn);
+        if (vn > 2.6) this.impact(vn, lx * sign, lz * sign);
       }
     }
     // Rocks on the inside of "don't cut" corners
@@ -650,14 +723,38 @@ class Session {
           c.vz += (dz / d) * vn * 1.3;
           c.vx *= 0.6;
           c.vz *= 0.6;
-          this.impact(vn + 3);
+          this.impact(vn + 3, -dx / d, -dz / d);
         }
       }
     }
-    if (c.landing > 5) this.impact(c.landing * 0.6);
+    if (c.landing > 5) {
+      if (this.phase === 'running') applyLanding(this.damage, c.landing);
+      this.jolt(c.landing * 0.6);
+    }
   }
 
-  private impact(v: number) {
+  // Something solid, in world direction (nx, nz) from the car
+  private impact(v: number, nx: number, nz: number) {
+    this.jolt(v);
+    if (this.phase === 'countdown' || this.hitQuiet > 0) return;
+    this.hitQuiet = 0.25;
+    const h = this.car.heading;
+    const fx = nx * Math.sin(h) + nz * Math.cos(h), sx = nx * Math.cos(h) - nz * Math.sin(h);
+    const hit = applyHit(this.damage, v, fx, sx);
+    if (hit < 0.03) return;
+    // Where that direction leaves the car: a corner, a flank or an end
+    const k = Math.min(0.95 / Math.max(0.05, Math.abs(sx)), 2.25 / Math.max(0.05, Math.abs(fx)));
+    const dent = {
+      p: [sx * k, 0.55 + Math.random() * 0.35, fx * k] as [number, number, number],
+      d: [-sx, 0, -fx] as [number, number, number],
+      a: Math.min(1, 0.15 + hit), t: this.clock,
+    };
+    addDent(this.damage, dent);
+    this.rally.addDent(dent);
+    if (hit > 0.3) this.audio.crunch(hit);
+  }
+
+  private jolt(v: number) {
     if (!reduceMotion) this.shake = Math.min(1, this.shake + v / 14);
     this.audio.thump(v);
   }
@@ -680,6 +777,13 @@ class Session {
     this.clock += dt;
     const speed = Math.abs(forwardSpeed(this.car));
     this.topSpeed = Math.max(this.topSpeed, speed);
+    this.recorder.sample(this.clock, this.car.x, this.car.y, this.car.z, this.car.heading, this.s, this.penalty);
+    if (this.ghost) {
+      const at = this.ghost.timeAt(this.s);
+      this.delta = at === null || this.clock < 1 ? null : this.clock + this.penalty - at;
+    }
+    const wild = this.loose || Math.abs(this.offset) > t.width / 2 + 0.3;
+    this.dirt = Math.min(1, this.dirt + (dt * speed * (wild ? 0.00095 : this.wet ? 0.0006 : 0.00018)));
 
     // Splits against the field
     t.splits.forEach((sp, k) => {
@@ -687,12 +791,12 @@ class Session {
       const time = this.clock + this.penalty;
       this.splitTimes[k] = time;
       const parAt = this.par.cum[Math.round(sp / STEP)];
-      const field = RIVALS.map(([name, , m]) => ({ name, time: parAt * m })).concat({ name: 'liam', time });
+      const field = RIVALS.map(({ name }, j) => ({ name, time: parAt * this.pace(j) })).concat({ name: PLAYER.name, time });
       field.sort((a, b) => a.time - b.time);
-      const pos = field.findIndex((f) => f.name === 'liam') + 1;
-      const lead = field[0].name === 'liam' ? field[1] : field[0];
+      const pos = field.findIndex((f) => f.name === PLAYER.name) + 1;
+      const lead = field[0].name === PLAYER.name ? field[1] : field[0];
       const diff = time - lead.time;
-      this.flash(`Split ${k + 1}  ${formatTime(time)}`, `P${pos}  ${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(2)} ${field[0].name === 'liam' ? 'ahead of' : 'to'} ${lead.name}`, 3, pos === 1 ? '#a8e0a0' : undefined);
+      this.flash(`Split ${k + 1}  ${formatTime(time)}`, `P${pos}  ${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(2)} ${field[0].name === PLAYER.name ? 'ahead of' : 'to'} ${lead.name}`, 3, pos === 1 ? '#a8e0a0' : undefined);
     });
 
     if (this.s >= t.finishS) {
@@ -745,35 +849,99 @@ class Session {
     const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000));
     this.last = now;
     this.readPad();
-    if (!this.paused) {
+    if (this.phase === 'replay') this.stepReplay(dt);
+    else if (!this.paused && this.phase !== 'results') {
       const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
       for (let i = 0; i < steps; i++) {
         this.physics(dt / steps);
         this.gameplay(dt / steps);
       }
+      if (this.phase === 'running' || this.phase === 'finished') {
+        const inp = this.input();
+        const el = this.phase === 'running' ? this.clock : this.finishTime - this.penalty + (now - this.finishedAt) / 1000;
+        this.tape.record(el, this.car, { throttle: inp.throttle, brake: inp.brake > 0.1 || this.phase === 'finished', clock: el });
+      }
       if (this.phase === 'finished' && now - this.finishedAt > 2600) this.results();
     }
-    this.render(dt, now);
+    if (this.phase !== 'results') this.render(dt, now);
   };
+
+  /* ---------- replay ---------- */
+
+  private dirtShown() {
+    const k = Math.min(1, this.tapeClock / Math.max(1, this.tape.duration));
+    return this.tapeStart.dirt + (this.tapeEnd.dirt - this.tapeStart.dirt) * k;
+  }
+
+  private startReplay() {
+    this.phase = 'replay';
+    this.tapeEnd = { damage: this.damage, dirt: this.dirt };
+    this.damage = cloneDamage(this.tapeStart.damage);
+    this.rally.setDents(this.damage.dents);
+    this.rally.setDirt(this.tapeStart.dirt);
+    this.tapeDent = this.damage.dents.length;
+    this.tapeClock = 0;
+    this.idx = Math.round(this.track.startS / STEP);
+    this.skids.clear();
+    this.message = null;
+    show('race');
+    setRacing(true);
+  }
+
+  private stepReplay(dt: number) {
+    this.tapeClock += dt;
+    const inp = this.tapeInput;
+    this.tape.play(this.tapeClock, this.car, inp);
+    inp.clock = this.tapeClock;
+    // A recovery can jump the car further than the usual search window
+    this.locate(120);
+    const later = this.tapeEnd.damage.dents.filter((d) => !this.tapeStart.damage.dents.some((o) => o.t === d.t && o.a === d.a));
+    const due = later.filter((d) => d.t <= this.tapeClock).length;
+    const seen = this.tapeDent - this.tapeStart.damage.dents.length;
+    for (let i = seen; i < due; i++) {
+      this.rally.addDent(later[i]);
+      this.tapeDent++;
+      this.audio.thump(6);
+    }
+    if (this.tapeClock >= this.tape.duration) this.endReplay();
+  }
+
+  private endReplay() {
+    this.damage = this.tapeEnd.damage;
+    this.dirt = this.tapeEnd.dirt;
+    this.rally.setDents(this.damage.dents);
+    this.rally.setDirt(this.dirt);
+    this.audio.quiet();
+    this.phase = 'results';
+    setRacing(false);
+    show('results');
+  }
 
   private render(dt: number, now: number) {
     const c = this.car, t = this.track, w = this.world;
     const f = new Vector3(Math.sin(c.heading), 0, Math.cos(c.heading));
     const speed = Math.hypot(c.vx, c.vz);
+    const replay = this.phase === 'replay';
+    const live = replay ? { throttle: this.tapeInput.throttle, brake: this.tapeInput.brake ? 1 : 0, handbrake: false } : this.input();
 
     // Car body
     const i = Math.max(0, Math.min(t.n - 2, this.idx));
     const slope = (t.y[i + 1] - t.y[i]) / STEP;
     const pitch = c.airborne ? -Math.atan2(c.vy, Math.max(4, speed)) * 0.6 : -Math.atan(slope);
     this.carRoot.position.set(c.x, c.y, c.z);
-    this.carRoot.rotation.set(pitch + c.pitch, c.heading, c.roll, 'YXZ');
+    this.carRoot.rotation.set(pitch, c.heading, 0, 'YXZ');
+    // Shot dampers let it wallow
+    const loll = this.damage.parts.dampers;
+    this.rally.body.rotation.set(c.pitch * (1 + loll) + (loll > 0.2 && speed > 3 ? Math.sin(now / 90) * 0.012 * loll : 0), 0, c.roll * (1 + loll * 1.2));
+    if (!this.paused) this.rally.turnWheels(forwardSpeed(c) * dt, c.steer * 0.5, live.handbrake);
+    this.rally.setDirt(replay ? this.dirtShown() : this.dirt);
     const gy = this.groundY();
     this.shadowRoot.position.set(c.x, gy + 0.03, c.z);
     this.shadowRoot.rotation.y = c.heading;
     const sm = (this.shadowRoot.children[0] as Mesh).material as MeshLambertMaterial;
     sm.opacity = Math.max(0, 1 - (c.y - gy) / 4);
-    const braking = !this.paused && (this.input().brake > 0.1 || this.phase === 'finished');
-    for (const m of this.brakeMats) m.emissive.setHex(braking ? 0x990000 : 0x000000);
+    const braking = !this.paused && (live.brake > 0.1 || this.phase === 'finished');
+    for (const m of this.brakeMats) m.emissive.setHex(braking ? 0xb00000 : w.night ? 0x3a0000 : 0x000000);
 
     // Dust, spray, and tyre smoke from the rear wheels
     const offroad = Math.abs(this.offset) > t.width / 2 + 0.3;
@@ -790,7 +958,51 @@ class Session {
         );
       }
     }
-    if (!this.paused) w.particles.update(dt);
+    if (!this.paused) {
+      const sick = this.damage.parts.engine;
+      if (sick > 0.4 && Math.random() < sick * 0.5) {
+        w.smoke.emit(c.x + f.x * 1.9, c.y + 1.0, c.z + f.z * 1.9, c.vx * 0.55, 1.6 + Math.random(), c.vz * 0.55, 0.3 + sick * 0.3);
+      }
+      w.particles.update(dt);
+      w.smoke.update(dt);
+
+      // Tyre marks: always in snow, on tarmac only when the tyres let go
+      const bite = c.airborne || speed < 2 ? 0
+        : this.loose || offroad ? 0.13 + Math.min(0.35, slide * 0.07)
+        : Math.min(0.6, Math.max(0, slide - 2.2) * 0.14 + (live.handbrake || (live.brake > 0.5 && speed > 12) ? 0.3 : 0)) * (this.wet ? 0.5 : 1);
+      for (const k of [0, 1] as const) {
+        const o = k ? 0.78 : -0.78;
+        this.skids.mark(k, c.x - f.x * 1.4 - f.z * o, gy, c.z - f.z * 1.4 + f.x * o, bite);
+      }
+    }
+
+    // Headlights, each only as good as the bulb behind it
+    if (w.night) {
+      const [a, b] = w.headlights.pos.value, hurt = this.damage.parts.lights;
+      a.set(c.x + f.x * 2.1 + f.z * 0.62, c.y + 0.85, c.z + f.z * 2.1 - f.x * 0.62);
+      b.set(c.x + f.x * 2.1 - f.z * 0.62, c.y + 0.85, c.z + f.z * 2.1 + f.x * 0.62);
+      w.headlights.dir.value.set(f.x, -0.045 - Math.tan(pitch), f.z).normalize();
+      const flicker = hurt > 0.3 && Math.sin(now / 47) * Math.sin(now / 113) > 0.72 ? 0.35 : 1;
+      w.headlights.power.value[0] = 0.62 * Math.max(0.12, 1 - Math.max(0, hurt - 0.1) * 1.5) * flicker;
+      w.headlights.power.value[1] = 0.62 * Math.max(0.3, 1 - Math.max(0, hurt - 0.5) * 1.3);
+      if (w.aurora && !reduceMotion) {
+        w.aurora.rotation.y = now / 90000;
+        w.aurora.scale.y = 1 + Math.sin(now / 5200) * 0.12;
+      }
+    }
+
+    // Your best run
+    if (this.ghostMesh) {
+      const on = this.ghostOn && this.phase === 'running' && this.ghost!.pose(this.clock, this.ghostPose);
+      this.ghostMesh.visible = on;
+      if (on) {
+        const p = this.ghostPose;
+        this.ghostMesh.position.set(p.x, p.y, p.z);
+        this.ghostMesh.rotation.y = p.heading;
+        const near = Math.hypot(p.x - c.x, p.z - c.z);
+        (this.ghostMesh.material as ShaderMaterial).uniforms.fade.value = Math.max(0.15, Math.min(1, near / 6));
+      }
+    }
 
     // Camera
     const velYaw = speed > 4 ? Math.atan2(c.vx, c.vz) : c.heading;
@@ -803,7 +1015,8 @@ class Session {
     const shake = reduceMotion ? 0 : this.shake;
     this.shake = Math.max(0, this.shake - dt * 2.2);
     const jitter = () => (Math.random() - 0.5) * shake * 0.3;
-    if (this.camMode === 2) {
+    if (replay) aimShot(cam, this.shots, this.s, c, gy, now, reduceMotion);
+    else if (this.camMode === 2) {
       cam.position.set(c.x + f.x * 1.75, c.y + 1.38, c.z + f.z * 1.75);
       cam.lookAt(c.x + f.x * 22, c.y + 1.15 + jitter(), c.z + f.z * 22);
       cam.fov = 70;
@@ -839,6 +1052,22 @@ class Session {
       w.rain.position.set(c.x, c.y, c.z);
     }
 
+    if (w.snow) {
+      const pos = w.snow.geometry.attributes.position as unknown as { array: Float32Array; needsUpdate: boolean };
+      const a = pos.array, step = this.paused ? 0 : dt;
+      for (let k = 0; k < a.length; k += 3) {
+        let x = a[k] - c.vx * step + Math.sin(now / 900 + k) * step * 0.7, y = a[k + 1] - (2.2 + (k % 7) * 0.2) * step, z = a[k + 2] - c.vz * step;
+        if (y < -4) y += 20;
+        if (x > 25) x -= 50;
+        if (x < -25) x += 50;
+        if (z > 25) z -= 50;
+        if (z < -25) z += 50;
+        a[k] = x; a[k + 1] = y; a[k + 2] = z;
+      }
+      pos.needsUpdate = true;
+      w.snow.position.set(c.x, c.y, c.z);
+    }
+
     // Spectators jump when the car is close
     for (const p of w.crowd) {
       const d = Math.hypot(p.sprite.position.x - c.x, p.sprite.position.z - c.z);
@@ -849,8 +1078,7 @@ class Session {
 
     // Sound
     if (!this.paused) {
-      const inp = this.input();
-      this.audio.update(c.rpm, inp.throttle, speed, this.loose || offroad, c.slip, c.airborne);
+      this.audio.update(c.rpm, live.throttle, speed, this.loose || offroad, c.slip, c.airborne);
     }
 
     // HUD
@@ -861,7 +1089,10 @@ class Session {
     drawHud(this.hud, {
       code: this.spec.code,
       name: this.spec.short,
-      time: this.phase === 'countdown' ? null : this.phase === 'running' ? this.clock + this.penalty : this.finishTime,
+      time: this.phase === 'countdown' ? null : replay ? Math.min(this.tapeClock, this.finishTime) : this.phase === 'running' ? this.clock + this.penalty : this.finishTime,
+      delta: this.phase === 'running' ? this.delta : null,
+      damage: this.damage.parts,
+      replay: replay ? { blink: Math.floor(now / 600) % 2 === 0, tapHint: !$('#touch').hidden || window.matchMedia('(pointer: coarse)').matches } : null,
       speed: Math.abs(forwardSpeed(c)) * 3.6,
       rpm: c.rpm,
       gear: c.gear,
@@ -871,7 +1102,7 @@ class Session {
       noteAlpha: this.noteAlpha,
       message: this.message,
       hint: now >= this.hintUntil ? null : $('#touch').hidden
-        ? `Arrows drive · Space handbrake · C camera · R recover · Esc pause · M sound ${this.audio.enabled ? 'on' : 'off'}`
+        ? `Arrows drive · Space handbrake · C camera · R recover · Esc pause${this.ghost ? ' · G ghost' : ''} · M sound ${this.audio.enabled ? 'on' : 'off'}`
         : null,
       sound: this.audio.enabled,
     });
@@ -880,10 +1111,11 @@ class Session {
   private results() {
     this.phase = 'results';
     this.audio.quiet();
+    const { champ } = this.spec;
     const time = this.finishTime;
     const parTime = this.par.cum[Math.round(this.track.finishS / STEP)];
-    const rows = RIVALS.map(([name, car, m]) => ({ name, car, time: parTime * m, me: false }));
-    rows.push({ name: 'liam', car: 'VW Tiguan', time, me: true });
+    const rows: Row[] = RIVALS.map(({ name, car }, j) => ({ name, car, time: parTime * this.pace(j), me: false }));
+    rows.push({ ...PLAYER, time, me: true });
     rows.sort((a, b) => a.time - b.time);
     const lead = rows[0].time;
     const body = $('#results-body');
@@ -907,6 +1139,7 @@ class Session {
       } catch {
         /* private mode */
       }
+      this.recorder.save(this.spec.code, this.track.length);
     }
     $('#results-record').hidden = !record || prev === null;
     const pos = rows.findIndex((r) => r.me) + 1;
@@ -915,19 +1148,41 @@ class Session {
       `Top speed: ${Math.round(this.topSpeed * 3.6)} km/h`,
       `Penalties: ${this.penalty ? `${this.penalty} s` : 'none'}`,
       `Best: ${formatTime(Math.min(time, prev ?? time))}`,
+      `Bodywork: ${condition(this.damage.parts.body).toLowerCase()}`,
     ].join('\n');
-    this.resultItems = menu($('#results-list'), [
+    if (champ) {
+      const detail: StageResult = { code: this.spec.code, index: this.spec.index, time, rows, damage: cloneDamage(this.damage), dirt: this.dirt, champ };
+      document.dispatchEvent(new CustomEvent('rally:champ-result', { detail }));
+      this.scored = true;
+    }
+    const items = [
+      { label: 'Replay', go: () => this.startReplay() },
       { label: 'Retry stage', go: () => this.retry() },
-      { label: 'Continue', go: () => this.exit() },
-    ], (i) => (this.resultIdx = i));
-    this.resultIdx = 1;
-    this.highlight(this.resultItems, 1);
+      { label: champ ? 'Championship' : 'Continue', go: () => this.exit() },
+    ].filter((x) => !champ || x.label !== 'Retry stage');
+    this.resultItems = menu($('#results-list'), items, (i) => (this.resultIdx = i));
+    this.resultIdx = items.length - 1;
+    this.highlight(this.resultItems, this.resultIdx);
+    $('#results-foot-retry').hidden = !!champ;
+    $('#results-foot-back').textContent = champ ? 'Championship' : 'Service area';
     $('#touch').hidden = true;
     setRacing(false);
     show('results');
   }
 
   private retry() {
+    // The run just finished may be the new best: race that one
+    if (!this.spec.champ) {
+      this.ghost = Ghost.load(this.spec.code, this.track.length);
+      if (this.ghost && !this.ghostMesh) {
+        loadTiguan().then((model) => {
+          if (!running || this.ghostMesh) return;
+          this.ghostMesh = ghostCar(model);
+          this.ghostMesh.visible = false;
+          this.world.scene.add(this.ghostMesh);
+        });
+      }
+    }
     this.reset();
     show('race');
     setRacing(true);
@@ -940,13 +1195,18 @@ class Session {
     this.listeners = [];
     this.audio.quiet();
     this.world?.dispose();
-    for (const m of this.brakeMats) m.dispose();
+    this.rally?.dispose();
+    this.skids?.dispose();
+    if (this.ghostMesh) {
+      this.ghostMesh.geometry.dispose();
+      (this.ghostMesh.material as ShaderMaterial).dispose();
+    }
     $('#stage-pause').hidden = true;
     $('#touch').hidden = true;
     setRacing(false);
     exitFullscreen();
     running = false;
-    document.dispatchEvent(new CustomEvent('rally:race-exit', { detail: this.spec.index }));
+    document.dispatchEvent(new CustomEvent('rally:race-exit', { detail: { index: this.spec.index, champ: !!this.spec.champ, scored: this.scored } }));
   }
 }
 
