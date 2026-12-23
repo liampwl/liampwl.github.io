@@ -1,0 +1,265 @@
+---
+// The CV as one picture, ending in an empty slot. Dates are the ones in
+// experience.ts and About; decimals are years, so 2023.33 is the start of May 2023.
+const m = (year: number, month: number) => year + (month - 1) / 12;
+
+const START = m(2021, 5);
+const END = m(2028, 1);
+const at = (t: number) => ((t - START) / (END - START)) * 100;
+
+type Row = {
+  name: string;
+  place: string;
+  href: string;
+  /** [start, end); a null end means ongoing */
+  spans: [number, number | null][];
+  kind?: 'study' | 'next';
+  /** Which side of the bars the label sits on, or inside the bar */
+  label: 'in' | 'before' | 'after';
+};
+
+const rows: Row[] = [
+  { name: 'Duke & Duke Kunshan', place: 'Durham and Kunshan', href: '#about', spans: [[m(2021, 8), m(2025, 6)]], kind: 'study', label: 'in' },
+  { name: 'Pathfinders for Greenways', place: 'Roanoke', href: '#pathfinders', spans: [[m(2021, 8), null]], label: 'in' },
+  { name: 'USAID', place: 'Washington, DC', href: '#usaid', spans: [[m(2023, 5), m(2023, 9)]], label: 'after' },
+  { name: 'FHI 360', place: 'Durham', href: '#fhi-360', spans: [[m(2024, 5), m(2024, 9)]], label: 'after' },
+  { name: 'MPH, UNC Gillings', place: 'Chapel Hill', href: '#about', spans: [[m(2025, 8), m(2027, 6)]], kind: 'study', label: 'in' },
+  { name: 'Water Institute', place: 'Chapel Hill', href: '#water-institute', spans: [[m(2025, 9), m(2026, 6)], [m(2026, 8), null]], label: 'before' },
+  { name: 'Hanoi Medical University', place: 'Hanoi', href: '#hanoi', spans: [[m(2026, 6), m(2026, 8)]], label: 'before' },
+  { name: 'Graduate School at UNC', place: 'Chapel Hill', href: '#graduate-school', spans: [[m(2026, 9), null]], label: 'before' },
+  { name: 'Next role', place: 'from May 2027', href: 'mailto:william.powell@unc.edu', spans: [[m(2027, 5), END]], kind: 'next', label: 'before' },
+];
+
+const years = [2022, 2023, 2024, 2025, 2026, 2027];
+const today = new Date();
+const now = at(m(today.getFullYear(), today.getMonth() + 1) + today.getDate() / 372);
+---
+
+<div class="band" id="timeline" style={`--now:${now.toFixed(2)}`} data-start={START} data-end={END}>
+  <div class="container">
+    <h2 class="band-title">Six roles so far, and an opening from May 2027.</h2>
+
+    <div class="chart">
+      <div class="axis" aria-hidden="true">
+        {years.map((y) => <span style={`left:${at(y).toFixed(2)}%`}>{y}</span>)}
+      </div>
+
+      <ol class="rows">
+        {rows.map((row, i) => {
+          const first = at(row.spans[0][0]);
+          const last = row.spans[row.spans.length - 1][1];
+          const label = row.label === 'after' ? `left:calc(${at(last ?? END).toFixed(2)}% + 0.75rem)`
+            : row.label === 'before' ? `right:calc(${(100 - first).toFixed(2)}% + 0.75rem)`
+            : `left:calc(${first.toFixed(2)}% + 0.75rem)`;
+          return (
+            <li>
+              <a href={row.href} class:list={['row', row.kind, `label-${row.label}`]} style={`--i:${i}`}>
+                {row.spans.map(([a, b]) => (
+                  <span
+                    class="bar"
+                    style={`left:${at(a).toFixed(2)}%;width:${b ? `${(at(b) - at(a)).toFixed(2)}%` : `calc(var(--now) * 1% - ${at(a).toFixed(2)}%)`}`}
+                  />
+                ))}
+                <span class="label" style={label}>
+                  <strong>{row.name}</strong> <span class="place">{row.place}</span>
+                </span>
+              </a>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Ongoing bars run up to today, not to the last time the site was built
+  const band = document.getElementById('timeline');
+  if (band) {
+    const [start, end] = [Number(band.dataset.start), Number(band.dataset.end)];
+    const d = new Date();
+    const t = d.getFullYear() + d.getMonth() / 12 + d.getDate() / 372;
+    band.style.setProperty('--now', String(Math.min(100, ((t - start) / (end - start)) * 100)));
+  }
+</script>
+
+<style>
+  .band {
+    background: var(--color-band);
+    color: var(--band-text);
+    padding: 2.25rem 0 2.5rem;
+    overflow: hidden;
+  }
+
+  .band-title {
+    color: inherit;
+    font-size: var(--text-heading);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    margin-bottom: 1.5rem;
+    text-wrap: balance;
+  }
+
+  .chart {
+    position: relative;
+  }
+
+  .axis {
+    position: relative;
+    height: 1.75rem;
+    font-size: var(--text-micro);
+    color: var(--band-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .axis span {
+    position: absolute;
+    top: 0;
+    padding-left: 0.4rem;
+    border-left: 1px solid var(--band-line);
+  }
+
+  /* Year lines run down behind the bars */
+  .axis span::after {
+    content: '';
+    position: absolute;
+    left: -1px;
+    top: 0;
+    height: 60rem;
+    border-left: 1px solid var(--band-line);
+    pointer-events: none;
+  }
+
+  .rows {
+    list-style: none;
+    position: relative;
+  }
+
+  .row {
+    position: relative;
+    display: block;
+    height: 2.25rem;
+    color: inherit;
+    text-decoration: none;
+    font-size: var(--text-small);
+    line-height: 1.75rem;
+  }
+
+  .bar {
+    position: absolute;
+    top: 0.25rem;
+    height: 1.75rem;
+    background: var(--band-blue);
+    border-radius: 3px;
+    transform-origin: left;
+    transition: background-color 0.15s ease;
+  }
+
+  .study .bar {
+    background: #35588c;
+  }
+
+  /* The empty slot runs off the right edge of the page */
+  .next .bar {
+    background: none;
+    border: 2px dashed var(--band-orange);
+    border-right: 0;
+    border-radius: 3px 0 0 3px;
+    width: 60vw !important;
+  }
+
+  .label {
+    position: absolute;
+    top: 0.25rem;
+    white-space: nowrap;
+  }
+
+  .label strong {
+    font-weight: 600;
+  }
+
+  .place {
+    color: var(--band-muted);
+    margin-left: 0.3rem;
+  }
+
+  .study .place {
+    color: #dbe6f4;
+  }
+
+  .label-in:not(.study) .label,
+  .label-in:not(.study) .place {
+    color: #0d1f3b;
+  }
+
+  .next strong {
+    color: var(--band-orange);
+  }
+
+  .row:hover {
+    color: inherit;
+  }
+
+  .row:hover .bar {
+    background-color: #a9d8f8;
+  }
+
+  .row.study:hover .bar {
+    background-color: #4a72ad;
+  }
+
+  .row.next:hover .bar {
+    background-color: rgba(255, 157, 92, 0.18);
+  }
+
+  .row:hover strong {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .row:focus-visible {
+    outline-color: var(--band-orange);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .bar {
+      animation: grow 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+      animation-delay: calc(var(--i) * 70ms + 150ms);
+    }
+
+    @keyframes grow {
+      from { transform: scaleX(0); }
+    }
+  }
+
+  /* Narrow screens: the label gets its own line above a slimmer bar */
+  @media (max-width: 860px) {
+    .row {
+      height: 3rem;
+    }
+
+    .label {
+      position: static;
+      display: block;
+      line-height: 1.6rem;
+    }
+
+    .label-in:not(.study) .label {
+      color: inherit;
+    }
+
+    .study .place,
+    .label-in:not(.study) .place {
+      color: var(--band-muted);
+    }
+
+    .bar {
+      top: 1.65rem;
+      height: 0.6rem;
+    }
+
+    .axis span {
+      padding-left: 0.25rem;
+    }
+  }
+</style>

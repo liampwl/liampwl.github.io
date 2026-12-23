@@ -13,9 +13,10 @@ const base = Astro.url.pathname === '/' ? '' : '/';
       <a href={`${base}#about`}>About</a>
       <a href={`${base}#experience`}>Experience</a>
       <a href={`${base}#projects`}>Projects</a>
+      <a href="/resume.pdf">CV</a>
       <a href={`${base}#contact`}>Contact</a>
-      <ThemeToggle />
     </nav>
+    <ThemeToggle />
   </div>
 </header>
 
@@ -26,20 +27,21 @@ const base = Astro.url.pathname === '/' ? '' : '/';
 
   .masthead-inner {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
+    align-items: center;
     flex-wrap: wrap;
-    gap: 0.5rem 1.5rem;
-    padding-top: 1.5rem;
-    padding-bottom: 1.25rem;
+    gap: 0.5rem 1.25rem;
+    padding-top: 1rem;
+    padding-bottom: 1rem;
   }
 
   .masthead-name {
     font-family: var(--font-display);
-    font-size: 1.35rem;
-    font-weight: 500;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
     color: var(--color-text-primary);
     text-decoration: none;
+    margin-right: auto;
   }
 
   .masthead-name:hover {
@@ -63,9 +65,13 @@ const base = Astro.url.pathname === '/' ? '' : '/';
     color: var(--color-accent);
   }
 
-  @media (max-width: 480px) {
+  /* Phones: name and toggle on one line, links on the next */
+  @media (max-width: 600px) {
     .masthead-links {
-      gap: 1rem;
+      order: 1;
+      width: 100%;
+      justify-content: space-between;
+      gap: 0.75rem;
     }
   }
 </style>

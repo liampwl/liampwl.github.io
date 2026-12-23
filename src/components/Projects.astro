@@ -3,8 +3,8 @@ import { projects } from '../data/projects';
 ---
 
 <section class="projects" id="projects">
-  <div class="container">
-    <h2 class="section-label">Research &amp; Projects</h2>
+  <div class="container section-grid">
+    <h2 class="section-title">Research &amp; Projects</h2>
 
     <div class="projects-grid">
       {projects.map((project) => (
@@ -55,7 +55,7 @@ import { projects } from '../data/projects';
 <style>
   .projects-grid {
     display: grid;
-    gap: 2.5rem 3rem;
+    gap: 2.25rem 3rem;
   }
 
   @media (min-width: 700px) {
@@ -66,8 +66,8 @@ import { projects } from '../data/projects';
 
   .project-title {
     font-size: var(--text-subhead);
-    font-weight: 500;
     margin-bottom: 0.25rem;
+    text-wrap: balance;
   }
 
   .project-title a {
@@ -88,23 +88,18 @@ import { projects } from '../data/projects';
   .project-award {
     font-size: var(--text-micro);
     font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
     color: var(--color-accent);
-    margin: -0.35rem 0 0.75rem;
+    margin: -0.6rem 0 0.75rem;
   }
 
   .project-desc {
     font-size: var(--text-small);
     color: var(--color-text-secondary);
-    line-height: var(--leading-relaxed);
     margin-bottom: 0.6rem;
   }
 
   .project-tags {
     font-size: var(--text-micro);
-    font-style: italic;
-    font-family: var(--font-display);
     color: var(--color-text-tertiary);
   }
 

@@ -3,21 +3,16 @@ import { experience } from '../data/experience';
 ---
 
 <section class="experience" id="experience">
-  <div class="container">
-    <h2 class="section-label">Experience</h2>
+  <div class="container section-grid">
+    <h2 class="section-title">Experience</h2>
 
-    <div class="exp-list">
+    <div>
       {experience.map((entry) => (
-        <article class="exp-row">
-          <div class="exp-meta">
-            <span class="exp-dates">{entry.dateRange}</span>
-            <span class="exp-location">{entry.location}</span>
-          </div>
-          <div class="exp-body">
-            <h3 class="exp-org">{entry.organization}</h3>
-            <p class="exp-role">{entry.role}</p>
-            <p class="exp-desc">{entry.description}</p>
-          </div>
+        <article class="exp" id={entry.id}>
+          <h3 class="exp-org">{entry.organization}</h3>
+          <p class="exp-role">{entry.role}</p>
+          <p class="exp-meta">{entry.dateRange} · {entry.location}</p>
+          <p class="exp-desc">{entry.description}</p>
         </article>
       ))}
     </div>
@@ -25,65 +20,51 @@ import { experience } from '../data/experience';
 </section>
 
 <style>
-  .exp-list {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .exp-row {
+  .exp {
     display: grid;
-    gap: 0.5rem;
-    padding: 1.75rem 0;
+    padding: 1.6rem 0;
     border-top: 1px solid var(--color-border);
+    scroll-margin-top: 1rem;
   }
 
-  .exp-row:first-child {
-    border-top: none;
-    padding-top: 0;
+  .exp:first-child {
+    border-top: 0;
+    padding-top: 0.2rem;
   }
 
-  @media (min-width: 640px) {
-    .exp-row {
-      grid-template-columns: 11rem 1fr;
-      gap: 2rem;
-    }
-  }
-
-  .exp-meta {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-  }
-
-  .exp-dates {
-    font-size: var(--text-small);
-    font-weight: 500;
-    color: var(--color-text-primary);
-    font-variant-numeric: oldstyle-nums;
-  }
-
-  .exp-location {
-    font-size: var(--text-micro);
-    color: var(--color-text-tertiary);
+  .exp:last-child {
+    padding-bottom: 0;
   }
 
   .exp-org {
     font-size: var(--text-subhead);
-    font-weight: 500;
-    margin-bottom: 0.15rem;
+    text-wrap: balance;
   }
 
   .exp-role {
-    font-size: var(--text-small);
     font-weight: 500;
+    font-size: var(--text-small);
     color: var(--color-accent);
-    margin-bottom: 0.6rem;
+    margin-top: 0.2rem;
+  }
+
+  .exp-meta {
+    font-size: var(--text-micro);
+    color: var(--color-text-tertiary);
   }
 
   .exp-desc {
     font-size: var(--text-small);
     color: var(--color-text-secondary);
-    line-height: var(--leading-relaxed);
-    max-width: 60ch;
+    max-width: 72ch;
+    margin-top: 0.6rem;
+  }
+
+  /* Arriving from the timeline */
+  .exp:target .exp-org {
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-decoration-thickness: 3px;
+    text-underline-offset: 0.2em;
   }
 </style>

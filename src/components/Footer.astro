@@ -1,54 +1,118 @@
 ---
+// Pixel art for the rally mode link: one character per pixel
+const car = [
+  '....wwwwwwwwwww.......',
+  '...wggggwgggggww......',
+  '..wwggggwggggggww.....',
+  '.wwwwwwwwwwwwwwwwwwww.',
+  'rwwwwwwwwwwwwwwwwwwwwy',
+  'wwkkkwwwwwwwwwwkkkwwww',
+  '.kkgkkwwwwwwwwkkgkkww.',
+  '..kkk..........kkk....',
+];
+const ink: Record<string, string> = { w: '#f1f6fc', g: '#5d7394', k: '#070f1c', r: '#ff6a4d', y: '#ffe08a' };
 ---
 
 <footer class="footer" id="contact">
-  <div class="container">
-    <h2 class="section-label">Contact</h2>
-
-    <p class="footer-lede">
-      The fastest way to reach me is email —
-      <a href="mailto:william.powell@unc.edu">william.powell@unc.edu</a>.
-    </p>
+  <div class="container footer-inner">
+    <div>
+      <h2 class="footer-title">Contact</h2>
+      <p class="footer-lede">
+        The fastest way to reach me is email:
+        <a href="mailto:william.powell@unc.edu">william.powell@unc.edu</a>
+      </p>
+    </div>
 
     <p class="footer-links">
       <a href="/resume.pdf">CV</a>
-      <span aria-hidden="true">·</span>
       <a href="https://linkedin.com/in/williampwl" target="_blank" rel="noopener noreferrer">LinkedIn</a>
-      <span aria-hidden="true">·</span>
       <a href="https://github.com/liampwl" target="_blank" rel="noopener noreferrer">GitHub</a>
-      <span aria-hidden="true">·</span>
       <a href="https://instagram.com/liam.pwl" target="_blank" rel="noopener noreferrer">Instagram</a>
     </p>
 
-    <p class="footer-copy">&copy; {new Date().getFullYear()} Liam Powell · Chapel Hill, NC · <a href="/rally">Rally mode</a></p>
+    <p class="footer-copy">&copy; {new Date().getFullYear()} Liam Powell · Chapel Hill, NC</p>
+
+    <a class="rally" href="/rally/">
+      <svg viewBox="0 0 22 8" width="66" height="24" shape-rendering="crispEdges" aria-hidden="true">
+        {car.flatMap((line, y) => [...line].map((c, x) => c !== '.' && <rect x={x} y={y} width="1" height="1" fill={ink[c]} />))}
+      </svg>
+      <span>Rally mode</span>
+    </a>
   </div>
 </footer>
 
 <style>
   .footer {
-    padding: 4rem 0 3rem;
+    background: var(--color-band);
+    color: var(--band-text);
+    padding: 3rem 0 2rem;
+  }
+
+  .footer a {
+    color: inherit;
+    text-decoration-color: var(--band-line);
+  }
+
+  .footer a:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .footer a:focus-visible {
+    outline-color: var(--band-orange);
+  }
+
+  .footer-inner {
+    display: grid;
+    gap: 1.75rem 3rem;
+  }
+
+  @media (min-width: 768px) {
+    .footer-inner {
+      grid-template-columns: 1fr auto;
+      align-items: end;
+    }
+  }
+
+  .footer-title {
+    color: var(--band-muted);
+    font-size: var(--text-subhead);
+    margin-bottom: 0.5rem;
   }
 
   .footer-lede {
     font-family: var(--font-display);
     font-size: var(--text-heading);
-    font-weight: 400;
+    font-weight: 600;
     line-height: var(--leading-snug);
-    max-width: 30ch;
-    margin-bottom: 1.5rem;
+    letter-spacing: -0.015em;
   }
 
   .footer-links {
-    font-size: var(--text-small);
-    color: var(--color-text-tertiary);
     display: flex;
-    gap: 0.75rem;
+    gap: 0.5rem 1.5rem;
     flex-wrap: wrap;
-    margin-bottom: 3rem;
   }
 
   .footer-copy {
     font-size: var(--text-micro);
-    color: var(--color-text-tertiary);
+    color: var(--band-muted);
+  }
+
+  .rally {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: var(--text-micro);
+    justify-self: start;
+  }
+
+  .rally svg {
+    transition: transform 0.5s cubic-bezier(0.3, 0, 0.2, 1);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .rally:hover svg {
+      transform: translateX(-0.5rem);
+    }
   }
 </style>

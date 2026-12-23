@@ -1,22 +1,33 @@
 /* ============================================
-   Color tokens — light "paper" mode default
+   Color tokens — light mode default.
+   Navy, Carolina blue and burnt orange, shared with the
+   practicum poster
    ============================================ */
 :root {
-  --color-bg-primary:    #f7f4ee;
-  --color-bg-secondary:  #efeae0;
-  --color-bg-elevated:   #fffdf8;
+  --color-bg-primary:    #f6f8fb;
+  --color-bg-secondary:  #e8eef5;
+  --color-bg-elevated:   #ffffff;
 
-  --color-text-primary:  #211f1c;
-  --color-text-secondary:#57534c;
-  --color-text-tertiary: #6e685e;
+  --color-text-primary:  #12264a;
+  --color-text-secondary:#43506a;
+  --color-text-tertiary: #5c6880;
 
-  --color-accent:        #2f5d76;
-  --color-accent-dim:    #244a5e;
-  --color-accent-glow:   rgba(47, 93, 118, 0.08);
+  --color-accent:        #1b659d;
+  --color-accent-dim:    #134d79;
+  --color-accent-glow:   rgba(27, 101, 157, 0.08);
 
-  --color-border:        rgba(33, 31, 28, 0.14);
-  --color-border-hover:  rgba(33, 31, 28, 0.3);
-  --color-rule:          rgba(33, 31, 28, 0.22);
+  --color-border:        rgba(18, 38, 74, 0.13);
+  --color-border-hover:  rgba(18, 38, 74, 0.32);
+  --color-rule:          rgba(18, 38, 74, 0.24);
+
+  --color-band:          #13294b;
+
+  /* The navy band looks the same in both modes, so its colors are fixed */
+  --band-text:           #f1f6fc;
+  --band-muted:          #b4c4db;
+  --band-line:           rgba(241, 246, 252, 0.16);
+  --band-blue:           #6db4e4;
+  --band-orange:         #ff9d5c;
 }
 
 /* ============================================
@@ -24,21 +35,23 @@
    ============================================ */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --color-bg-primary:    #1c1a17;
-    --color-bg-secondary:  #232019;
-    --color-bg-elevated:   #2a2620;
+    --color-bg-primary:    #0c1728;
+    --color-bg-secondary:  #132139;
+    --color-bg-elevated:   #182a47;
 
-    --color-text-primary:  #ece7dd;
-    --color-text-secondary:#b3aca0;
-    --color-text-tertiary: #969083;
+    --color-text-primary:  #e9eff7;
+    --color-text-secondary:#b3bfd1;
+    --color-text-tertiary: #909db3;
 
-    --color-accent:        #8fb8d4;
-    --color-accent-dim:    #aecde2;
-    --color-accent-glow:   rgba(143, 184, 212, 0.08);
+    --color-accent:        #7fbfec;
+    --color-accent-dim:    #a8d5f4;
+    --color-accent-glow:   rgba(127, 191, 236, 0.08);
 
-    --color-border:        rgba(236, 231, 221, 0.14);
-    --color-border-hover:  rgba(236, 231, 221, 0.3);
-    --color-rule:          rgba(236, 231, 221, 0.22);
+    --color-border:        rgba(233, 239, 247, 0.14);
+    --color-border-hover:  rgba(233, 239, 247, 0.32);
+    --color-rule:          rgba(233, 239, 247, 0.24);
+
+    --color-band:          #17305a;
   }
 }
 
@@ -46,37 +59,41 @@
    Manual overrides via data-theme attribute
    ============================================ */
 [data-theme="light"] {
-  --color-bg-primary:    #f7f4ee;
-  --color-bg-secondary:  #efeae0;
-  --color-bg-elevated:   #fffdf8;
+  --color-bg-primary:    #f6f8fb;
+  --color-bg-secondary:  #e8eef5;
+  --color-bg-elevated:   #ffffff;
 
-  --color-text-primary:  #211f1c;
-  --color-text-secondary:#57534c;
-  --color-text-tertiary: #6e685e;
+  --color-text-primary:  #12264a;
+  --color-text-secondary:#43506a;
+  --color-text-tertiary: #5c6880;
 
-  --color-accent:        #2f5d76;
-  --color-accent-dim:    #244a5e;
-  --color-accent-glow:   rgba(47, 93, 118, 0.08);
+  --color-accent:        #1b659d;
+  --color-accent-dim:    #134d79;
+  --color-accent-glow:   rgba(27, 101, 157, 0.08);
 
-  --color-border:        rgba(33, 31, 28, 0.14);
-  --color-border-hover:  rgba(33, 31, 28, 0.3);
-  --color-rule:          rgba(33, 31, 28, 0.22);
+  --color-border:        rgba(18, 38, 74, 0.13);
+  --color-border-hover:  rgba(18, 38, 74, 0.32);
+  --color-rule:          rgba(18, 38, 74, 0.24);
+
+  --color-band:          #13294b;
 }
 
 [data-theme="dark"] {
-  --color-bg-primary:    #1c1a17;
-  --color-bg-secondary:  #232019;
-  --color-bg-elevated:   #2a2620;
+  --color-bg-primary:    #0c1728;
+  --color-bg-secondary:  #132139;
+  --color-bg-elevated:   #182a47;
 
-  --color-text-primary:  #ece7dd;
-  --color-text-secondary:#b3aca0;
-  --color-text-tertiary: #969083;
+  --color-text-primary:  #e9eff7;
+  --color-text-secondary:#b3bfd1;
+  --color-text-tertiary: #909db3;
 
-  --color-accent:        #8fb8d4;
-  --color-accent-dim:    #aecde2;
-  --color-accent-glow:   rgba(143, 184, 212, 0.08);
+  --color-accent:        #7fbfec;
+  --color-accent-dim:    #a8d5f4;
+  --color-accent-glow:   rgba(127, 191, 236, 0.08);
 
-  --color-border:        rgba(236, 231, 221, 0.14);
-  --color-border-hover:  rgba(236, 231, 221, 0.3);
-  --color-rule:          rgba(236, 231, 221, 0.22);
+  --color-border:        rgba(233, 239, 247, 0.14);
+  --color-border-hover:  rgba(233, 239, 247, 0.32);
+  --color-rule:          rgba(233, 239, 247, 0.24);
+
+  --color-band:          #17305a;
 }

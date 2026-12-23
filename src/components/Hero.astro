@@ -6,33 +6,24 @@ import headshot from '../assets/headshot.jpg';
 <section class="intro" id="intro">
   <div class="container intro-inner">
     <div class="intro-text">
-      <p class="intro-kicker">MPH candidate · UNC Gillings School of Global Public Health</p>
-
       <h1 class="intro-headline">
         Working on the gap between global health policy and the people who deliver it.
       </h1>
 
       <p class="intro-bio">
-        I'm a second-year MPH candidate focused on global health implementation and
-        health systems. My work has centered on HIV/AIDS and WASH, with experience
-        spanning USAID's Office of HIV/AIDS, FHI&nbsp;360, and the Water Institute at UNC.
-        In summer 2026 I was in Hanoi, <a href="/hanoi/">studying how the 2025 PEPFAR funding
-        withdrawal disrupted HIV prevention services</a> at a clinic affiliated with Hanoi
-        Medical University. That work received a 2026 Practicum Excellence Award from Gillings.
+        I'm a second-year MPH candidate at UNC Gillings focused on global health implementation
+        and health systems. My work has centered on HIV/AIDS and WASH, at USAID's Office of
+        HIV/AIDS, FHI&nbsp;360, the Water Institute at UNC, and a sexual health clinic in Hanoi.
       </p>
 
       <p class="intro-next">
-        I finish my MPH in May 2027 and am looking for my next role in global
-        health. <a href="mailto:william.powell@unc.edu">Get in touch</a>.
+        I finish in May 2027 and am looking for my next role in global health.
       </p>
 
       <p class="intro-links">
-        <a href="mailto:william.powell@unc.edu">Email</a>
-        <span aria-hidden="true">·</span>
+        <a class="intro-email" href="mailto:william.powell@unc.edu">Email me</a>
         <a href="/resume.pdf">CV</a>
-        <span aria-hidden="true">·</span>
         <a href="https://linkedin.com/in/williampwl" target="_blank" rel="noopener noreferrer">LinkedIn</a>
-        <span aria-hidden="true">·</span>
         <a href="https://github.com/liampwl" target="_blank" rel="noopener noreferrer">GitHub</a>
       </p>
     </div>
@@ -41,8 +32,8 @@ import headshot from '../assets/headshot.jpg';
       <Image
         src={headshot}
         alt="Liam Powell"
-        width={640}
-        height={640}
+        width={760}
+        height={760}
         format="webp"
         quality={85}
         loading="eager"
@@ -54,87 +45,80 @@ import headshot from '../assets/headshot.jpg';
 
 <style>
   .intro {
-    padding-top: 4.5rem;
+    padding: 2.5rem 0 3rem;
   }
 
   .intro-inner {
     display: grid;
-    gap: 3rem;
-    align-items: start;
+    gap: 2rem;
   }
 
   @media (min-width: 768px) {
-    .intro-inner {
-      grid-template-columns: 1.6fr 1fr;
-      gap: 4rem;
+    .intro {
+      padding: 3rem 0;
     }
-  }
 
-  .intro-kicker {
-    font-size: var(--text-micro);
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--color-text-tertiary);
-    margin-bottom: 1.5rem;
-    text-wrap: balance;
+    .intro-inner {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
+      gap: 4rem;
+      align-items: center;
+    }
   }
 
   .intro-headline {
     font-size: var(--text-display);
-    font-weight: 500;
-    letter-spacing: -0.01em;
+    font-weight: 700;
+    line-height: 1.06;
+    letter-spacing: -0.03em;
     margin-bottom: 1.5rem;
     text-wrap: balance;
   }
 
+  .intro-bio,
+  .intro-next {
+    max-width: 58ch;
+  }
+
   .intro-bio {
     color: var(--color-text-secondary);
-    line-height: var(--leading-relaxed);
-    margin-bottom: 1.25rem;
-    max-width: 56ch;
-  }
-
-  .intro-bio a {
-    color: inherit;
-  }
-
-  .intro-bio a:hover {
-    color: var(--color-accent);
+    margin-bottom: 0.9rem;
   }
 
   .intro-next {
-    font-weight: 500;
-    line-height: var(--leading-relaxed);
-    margin-bottom: 2rem;
-    max-width: 56ch;
-    padding-left: 1rem;
-    border-left: 2px solid var(--color-accent);
+    font-weight: 600;
+    margin-bottom: 1.75rem;
   }
 
   .intro-links {
-    font-size: var(--text-small);
-    color: var(--color-text-tertiary);
     display: flex;
-    gap: 0.75rem;
+    align-items: center;
     flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    font-weight: 500;
   }
 
-  .intro-photo {
-    max-width: 320px;
+  .intro-email {
+    background: var(--color-text-primary);
+    color: var(--color-bg-primary);
+    text-decoration: none;
+    padding: 0.55rem 1.15rem;
+    border-radius: 6px;
+  }
+
+  .intro-email:hover {
+    background: var(--color-accent);
+    color: var(--color-bg-primary);
   }
 
   .intro-photo :global(img) {
     width: 100%;
     height: auto;
-    border: 1px solid var(--color-rule);
-    padding: 0.4rem;
-    background: var(--color-bg-elevated);
+    border-radius: 10px;
   }
 
   @media (max-width: 767px) {
     .intro-photo {
-      max-width: 240px;
+      max-width: 13rem;
     }
   }
 </style>

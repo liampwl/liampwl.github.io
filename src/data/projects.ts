@@ -17,13 +17,12 @@ export interface ProjectEntry {
 export const projects: ProjectEntry[] = [
   {
     title: 'PEPFAR Funding Withdrawal and PrEP Services in Hanoi',
-    description: 'Negative-binomial interrupted time series analysis of seven years of records from a Hanoi sexual health clinic (86 monthly observations, ~11,000 clients), estimating the effect of the 2025 PEPFAR/CDC funding withdrawal on PrEP initiation, medication dispensing, and service use in an MSM-predominant population. Isolated the funding effect from a concurrent research cohort that would have masked it. Delivered a results memo, a reproducible analysis repository, and a share-out to clinic leadership, CDC, and CREATA-H investigators, informed by key-informant conversations with clinicians and program staff.',
+    description: 'What happened to PrEP services at a Hanoi sexual health clinic after PEPFAR/CDC funding was withdrawn in 2025. I worked out the study design, ran the analysis, and talked with clinicians and program staff about what they had seen. The clinic got a results memo and an analysis repository someone else can pick up and rerun.',
     tags: ['R', 'REDCap', 'Interrupted Time Series', 'HIV Prevention'],
     date: 'Jun — Jul 2026',
     association: 'CREATA-H, Hanoi Medical University',
     award: 'Practicum Excellence Award, 2026',
     page: '/hanoi/',
-    poster: '/posters/hanoi-prep-practicum-day-2026.pdf',
     post: 'https://tarheels.live/globalhealth/2026/10/01/serious-work-silly-coffee-wrapping-up-in-hanoi/',
   },
   {
